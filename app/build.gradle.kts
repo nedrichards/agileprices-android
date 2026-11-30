@@ -74,7 +74,11 @@ fun configuredFile(path: String): File {
 
 android {
     namespace = "com.nedrichards.agileprices"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
     defaultConfig {
         applicationId = "com.nedrichards.agileprices"
         minSdk = 30
