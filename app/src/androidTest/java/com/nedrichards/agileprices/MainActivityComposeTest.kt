@@ -1,12 +1,13 @@
 package com.nedrichards.agileprices
 
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -14,7 +15,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.test.espresso.Espresso.pressBack
 import androidx.wear.compose.material3.MaterialTheme
 import java.time.Instant
 import org.junit.Assert.assertEquals
@@ -24,7 +24,7 @@ import org.junit.Test
 
 class MainActivityComposeTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
     fun setupScreenShowsRegionsAndReportsSelection() {
@@ -209,10 +209,11 @@ class MainActivityComposeTest {
     @Test
     fun backFromRegionPickerReturnsToConfiguredPriceScreen() {
         val now = Instant.parse("2026-01-05T12:00:00Z")
-        var dismissed = false
+        var choosingRegion by mutableStateOf(true)
 
         compose.setContent {
             AgilePricesContent(
+                surface = AgileSurface.Phone,
                 snapshot = PriceSnapshot(
                     currentPrice = PriceWindow(now, now.plusSeconds(30 * 60), 8.2),
                     bestWindow = BestWindow(
@@ -228,22 +229,21 @@ class MainActivityComposeTest {
                 now = now,
                 busy = false,
                 message = null,
-                choosingRegion = true,
+                choosingRegion = choosingRegion,
                 onSelectRegion = {},
                 onRefresh = {},
                 onLoadDurationChanged = {},
                 onSearchHorizonChanged = {},
                 onChangeRegion = {},
-                onDismissRegionPicker = { dismissed = true },
+                onDismissRegionPicker = { choosingRegion = false },
             )
         }
 
-        compose.onNodeWithText("Choose region").assertIsDisplayed()
-        pressBack()
-
+        compose.onNodeWithTag("phone_setup_list").assertIsDisplayed()
         compose.runOnIdle {
-            assertTrue(dismissed)
+            compose.activity.onBackPressedDispatcher.onBackPressed()
         }
+        compose.onNodeWithTag("phone_current_price").assertIsDisplayed()
     }
 
     private fun settings(): AgileSettings =
