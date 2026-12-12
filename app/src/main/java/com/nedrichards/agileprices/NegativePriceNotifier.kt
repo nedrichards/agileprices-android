@@ -19,7 +19,6 @@ import androidx.work.WorkerParameters
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.flow.first
 
 internal data class AtOrBelowZeroAlert(
     val currentPrice: PriceWindow,
@@ -94,7 +93,7 @@ object NegativePriceNotifier {
             return null
         }
 
-        val snapshot = AgileRepository(SettingsStore(appContext)).snapshots.first()
+        val snapshot = AgileRepository(SettingsStore(appContext)).surfaceSnapshot(includeBestWindow = false)
         val now = Instant.now()
         val alert = atOrBelowZeroAlert(snapshot, now)
         if (alert == null) {

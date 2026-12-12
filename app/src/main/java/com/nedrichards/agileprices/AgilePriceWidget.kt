@@ -19,9 +19,6 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
 
 class AgilePriceWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = AgilePriceWidget()
@@ -29,9 +26,8 @@ class AgilePriceWidgetReceiver : GlanceAppWidgetReceiver() {
 
 class AgilePriceWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: androidx.glance.GlanceId) {
-        val snapshot = withContext(Dispatchers.IO) {
-            AgileRepository(SettingsStore(context.applicationContext)).snapshots.first()
-        }
+        val snapshot = AgileRepository(SettingsStore(context.applicationContext))
+            .surfaceSnapshot(includeBestWindow = true)
         provideContent {
             AgilePriceWidgetContent(widgetPresentation(snapshot))
         }

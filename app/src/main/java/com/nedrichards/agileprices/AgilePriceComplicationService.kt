@@ -6,12 +6,11 @@ import androidx.wear.watchface.complications.data.PlainComplicationText
 import androidx.wear.watchface.complications.data.ShortTextComplicationData
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import androidx.wear.watchface.complications.datasource.SuspendingComplicationDataSourceService
-import kotlinx.coroutines.flow.first
 
 class AgilePriceComplicationService : SuspendingComplicationDataSourceService() {
     override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
         if (request.complicationType != ComplicationType.SHORT_TEXT) return null
-        return shortTextData(createRepository(applicationContext).snapshots.first())
+        return shortTextData(createRepository(applicationContext).surfaceSnapshot(includeBestWindow = false))
     }
 
     override fun getPreviewData(type: ComplicationType): ComplicationData? {

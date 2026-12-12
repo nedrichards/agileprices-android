@@ -194,6 +194,7 @@ class AgileRepositoryTest {
     }
 
     @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun appStateAdvancesAcrossTariffBoundaryWithoutAnotherSettingsRead() = runTest {
         val boundary = Instant.parse("2026-06-05T12:30:00Z")
         val rates = listOf(
@@ -252,6 +253,20 @@ class AgileRepositoryTest {
         assertEquals("_C", appState.settings.selectedRegionCode)
         assertEquals(SnapshotStatus.Loaded, appState.snapshot.status)
         assertEquals(8.1, appState.snapshot.currentPrice!!.pricePencePerKwh, 0.0001)
+    }
+
+    @Test
+    fun backgroundSurfacesKeepPricesButSkipUnusedPlanning() = runTest {
+        val rate = PriceWindow(fixedNow, fixedNow.plusSeconds(7200), 5.0)
+        val settings = FakeSettingsDataSource(
+            AgileSettings("_C", "E-1R-AGILE-24-10-01-C", 30, 480, listOf(rate), fixedNow, null),
+        )
+        val repository = AgileRepository(settings, FakeOctopusClient(), clock = { fixedNow })
+        val full = repository.snapshots.first()
+        val tile = repository.surfaceSnapshot(includeBestWindow = true)
+        val alert = repository.surfaceSnapshot(includeBestWindow = false)
+        assertEquals(full.copy(startTimerWindow = null, finishTimerWindow = null, startNowWindow = null), tile)
+        assertEquals(tile.copy(bestWindow = null), alert)
     }
 
     @Test

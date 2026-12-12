@@ -4,12 +4,14 @@ import android.content.Context
 import java.time.Duration
 import java.time.Instant
 import javax.net.ssl.SSLException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 class AgileRepository(
     private val settingsStore: SettingsDataSource,
@@ -21,6 +23,13 @@ class AgileRepository(
 
     val snapshots: Flow<PriceSnapshot> =
         settings.map { settings -> settings.toSnapshot(clock()) }
+
+    // Background surfaces need the current rate, sometimes the cheapest run,
+    // but never the full set of appliance timer recommendations.
+    internal suspend fun surfaceSnapshot(includeBestWindow: Boolean): PriceSnapshot =
+        withContext(Dispatchers.Default) {
+            settings.first().toSnapshot(clock(), includeBestWindow, includeTimers = false)
+        }
 
     val appState: Flow<AgileAppState> =
         settings.combine(minuteTicks()) { settings, _ ->
@@ -142,7 +151,11 @@ class AgileRepository(
         refresh(tariffCode = tariff.code)
     }
 
-    private fun AgileSettings.toSnapshot(now: Instant): PriceSnapshot {
+    private fun AgileSettings.toSnapshot(
+        now: Instant,
+        includeBestWindow: Boolean = true,
+        includeTimers: Boolean = true,
+    ): PriceSnapshot {
         if (selectedTariffCode.isNullOrBlank()) {
             return PriceSnapshot(
                 currentPrice = null,
@@ -156,26 +169,26 @@ class AgileRepository(
 
         val validPrices = cachedPrices
         val current = currentPriceAt(validPrices, now)
-        val best = findBestLoadWindow(
+        val best = if (!includeBestWindow) null else findBestLoadWindow(
             prices = validPrices,
             now = now,
             durationMinutes = loadDurationMinutes,
             searchHorizonMinutes = searchHorizonMinutes,
         )
-        val startTimerWindow = findBestTimerWindow(
+        val startTimerWindow = if (!includeTimers) null else findBestTimerWindow(
             prices = validPrices,
             now = now,
             durationMinutes = loadDurationMinutes,
             searchHorizonMinutes = searchHorizonMinutes,
             mode = ApplianceTimerMode.Start,
         )
-        val startNowWindow = findLoadWindowStartingNow(
+        val startNowWindow = if (!includeTimers) null else findLoadWindowStartingNow(
             prices = validPrices,
             now = now,
             durationMinutes = loadDurationMinutes,
             searchHorizonMinutes = searchHorizonMinutes,
         )
-        val finishTimerWindow = findBestTimerWindow(
+        val finishTimerWindow = if (!includeTimers) null else findBestTimerWindow(
             prices = validPrices,
             now = now,
             durationMinutes = loadDurationMinutes,

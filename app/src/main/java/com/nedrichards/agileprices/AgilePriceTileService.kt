@@ -24,7 +24,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class AgilePriceTileService : TileService() {
@@ -52,7 +51,7 @@ class AgilePriceTileService : TileService() {
     }
 
     private suspend fun buildTile(requestParams: TileRequest): Tile {
-        val snapshot = createRepository(applicationContext).snapshots.first()
+        val snapshot = createRepository(applicationContext).surfaceSnapshot(includeBestWindow = true)
         val presentation = snapshot.tilePresentation()
 
         return Tile.Builder()
