@@ -39,6 +39,7 @@ data class PriceSnapshot(
 data class AgileAppState(
     val settings: AgileSettings,
     val snapshot: PriceSnapshot,
+    val now: Instant,
 )
 
 data class TariffOption(

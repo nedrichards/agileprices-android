@@ -80,7 +80,7 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -142,8 +142,10 @@ private fun AgilePricesApp(
         initialValue = AgileAppState(
             settings = AgileSettings(null, null, 60, 480, emptyList(), null, null),
             snapshot = PriceSnapshot(null, null, null, null, SnapshotStatus.Loading),
+            now = Instant.now(),
         ),
         lifecycle = lifecycleOwner.lifecycle,
+        context = Dispatchers.Default,
     )
     val settings = appState.settings
     val snapshot = appState.snapshot
@@ -154,7 +156,6 @@ private fun AgilePricesApp(
     var findingRegion by remember { mutableStateOf(false) }
     var actionMessage by remember { mutableStateOf<String?>(null) }
     var choosingRegion by remember { mutableStateOf(false) }
-    var lastAutoRefreshKey by remember { mutableStateOf<AutoRefreshKey?>(null) }
 
     DisposableEffect(locationSuggester) {
         onDispose { locationSuggester.close() }
@@ -212,33 +213,18 @@ private fun AgilePricesApp(
         NegativePriceNotifier.openNotificationSettings(appContext)
     }
 
-    var now by remember { mutableStateOf(Instant.now()) }
-    LaunchedEffect(lifecycleOwner) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            lastAutoRefreshKey = null
-            while (true) {
-                now = Instant.now()
-                delay(60_000)
-            }
-        }
-    }
-
-    val autoRefreshKey = settings.autoRefreshKey(now)
+    val now = appState.now
     LaunchedEffect(settings.selectedTariffCode) {
         if (!settings.selectedTariffCode.isNullOrBlank()) RefreshWorker.schedule(appContext)
     }
-    LaunchedEffect(
-        settings.selectedTariffCode,
-        autoRefreshKey,
-        now,
-    ) {
-        if (
-            !(surface == AgileSurface.Wear && settings.needsWearConnectionRecovery(now)) &&
-            shouldRefreshOnStart(settings = settings, snapshot = snapshot, now = now) &&
-            lastAutoRefreshKey != autoRefreshKey
-        ) {
-            lastAutoRefreshKey = autoRefreshKey
-            RefreshWorker.schedule(appContext)
+    val autoRefreshKey = remember(settings, snapshot, now, surface) {
+        if (surface == AgileSurface.Wear && settings.needsWearConnectionRecovery(now)) null
+        else if (shouldRefreshOnStart(settings, snapshot, now)) settings.autoRefreshKey(now)
+        else null
+    }
+    LaunchedEffect(lifecycleOwner, autoRefreshKey) {
+        if (autoRefreshKey == null || busy) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             busy = true
             actionMessage = "Refreshing"
             try {

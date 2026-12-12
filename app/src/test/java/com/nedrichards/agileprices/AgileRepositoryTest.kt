@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
@@ -176,6 +178,29 @@ class AgileRepositoryTest {
 
         assertEquals(SnapshotStatus.Error, snapshot.status)
         assertEquals("Network unavailable.", snapshot.message)
+    }
+
+    @Test
+    fun appStateAdvancesAcrossTariffBoundaryWithoutAnotherSettingsRead() = runTest {
+        val boundary = Instant.parse("2026-06-05T12:30:00Z")
+        val rates = listOf(
+            PriceWindow(boundary.minusSeconds(1800), boundary, 8.0),
+            PriceWindow(boundary, boundary.plusSeconds(1800), 4.0),
+        )
+        val settings = FakeSettingsDataSource(
+            AgileSettings("_C", "E-1R-AGILE-24-10-01-C", 30, 480, rates, boundary.minusSeconds(60), null),
+        )
+        val repository = AgileRepository(settings, FakeOctopusClient(), clock = {
+            boundary.minusMillis(250).plusMillis(testScheduler.currentTime)
+        })
+
+        val states = repository.appState.take(2).toList()
+
+        assertEquals(1, settings.collectionCount)
+        assertEquals(rates[0], states.first().snapshot.currentPrice)
+        assertEquals(boundary, states.last().now)
+        assertEquals(rates[1], states.last().snapshot.currentPrice)
+        assertEquals(boundary, states.last().snapshot.startNowWindow?.start)
     }
 
     @Test

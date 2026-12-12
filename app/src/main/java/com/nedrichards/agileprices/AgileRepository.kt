@@ -4,7 +4,10 @@ import android.content.Context
 import java.time.Duration
 import java.time.Instant
 import javax.net.ssl.SSLException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
@@ -20,12 +23,18 @@ class AgileRepository(
         settings.map { settings -> settings.toSnapshot(clock()) }
 
     val appState: Flow<AgileAppState> =
-        settings.map { settings ->
-            AgileAppState(
-                settings = settings,
-                snapshot = settings.toSnapshot(clock()),
-            )
+        settings.combine(minuteTicks()) { settings, _ ->
+            val now = clock()
+            AgileAppState(settings, settings.toSnapshot(now), now)
         }
+
+    // The lifecycle-aware collector restarts this clock immediately on resume.
+    private fun minuteTicks(): Flow<Unit> = flow {
+        while (true) {
+            emit(Unit)
+            delay(60_000L - Math.floorMod(clock().toEpochMilli(), 60_000L))
+        }
+    }
 
     suspend fun configureRegion(regionCode: String): TariffOption {
         val product = octopusApi.discoverLatestAgileProduct()
