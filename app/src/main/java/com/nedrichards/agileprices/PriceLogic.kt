@@ -104,14 +104,31 @@ private fun findCheapestContinuousSlotSorted(
     val firstCandidate = now.nextMinuteBoundary()
     val duration = Duration.ofMinutes(durationMinutes.toLong())
     val cutoff = firstCandidate.plus(Duration.ofMinutes(searchHorizonMinutes.toLong()))
-    val candidates = generateSequence(firstCandidate) { it.plus(Duration.ofMinutes(1)) }
-        .takeWhile { it < cutoff }
+    // Cost is linear while both ends slide through unchanged rates. Only check
+    // the ends of each such interval, including both sides of sub-minute changes.
+    val lastCandidate = cutoff.minusSeconds(60)
+    val candidates = sortedSetOf(firstCandidate, lastCandidate)
+    fun addBoundary(boundary: Instant) {
+        if (boundary < firstCandidate || boundary > lastCandidate) return
+        candidates.add(boundary.truncatedTo(ChronoUnit.MINUTES))
+        candidates.add(boundary.nextMinuteBoundary())
+    }
+    for (price in prices) {
+        addBoundary(price.validFrom)
+        addBoundary(price.validTo)
+        addBoundary(price.validFrom.minus(duration))
+        addBoundary(price.validTo.minus(duration))
+    }
 
-    return candidates.mapNotNull { start ->
-        weightedAveragePrice(prices, start, start.plus(duration))?.let { average ->
-            BestWindow(start, start.plus(duration), average)
+    var best: BestWindow? = null
+    for (start in candidates) {
+        val end = start.plus(duration)
+        val average = weightedAveragePrice(prices, start, end) ?: continue
+        if (best == null || average < best.averagePricePencePerKwh) {
+            best = BestWindow(start, end, average)
         }
-    }.minByOrNull { it.averagePricePencePerKwh }
+    }
+    return best
 }
 
 internal fun Instant.nextMinuteBoundary(): Instant {

@@ -395,6 +395,25 @@ class PriceLogicTest {
     }
 
     @Test
+    fun boundarySearchMatchesMinuteScanWithGapsAndFractionalStarts() {
+        val origin = Instant.parse("2026-03-21T12:00:00Z")
+        val random = kotlin.random.Random(42)
+        repeat(100) {
+            val now = origin.plusSeconds(random.nextLong(1800))
+            val duration = random.nextInt(1, 181)
+            val horizon = random.nextInt(1, 1441)
+            val prices = windows(origin.plusSeconds(random.nextLong(60)), List(60) {
+                random.nextInt(-20, 60).toDouble()
+            }).filter { random.nextInt(10) != 0 }
+            val expected = (0 until horizon).asSequence().mapNotNull { minute ->
+                findLoadWindowStartingNow(prices, now.plusSeconds(60L * minute), duration, duration)
+            }.minByOrNull { it.averagePricePencePerKwh }
+
+            assertEquals(expected, findCheapestContinuousSlot(prices, now, duration, horizon))
+        }
+    }
+
+    @Test
     fun maxDurationCanBeFoundNearEndOfSearchHorizon() {
         val now = Instant.parse("2026-03-21T12:00:00Z")
         val prices = List(65) { index ->
