@@ -2,6 +2,9 @@ package com.nedrichards.agileprices
 
 import java.io.IOException
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
@@ -223,6 +226,25 @@ class OctopusApiTest {
         assertNotNull(error)
         assertTrue(error is IOException)
         assertEquals("Octopus API returned an empty response.", error!!.message)
+    }
+
+    @Test
+    fun cancellingDiscoveryCancelsTheActiveCall() = runTest {
+        val started = CompletableDeferred<okhttp3.Call>()
+        val release = java.util.concurrent.CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            started.complete(chain.call())
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            throw IOException("Stopped")
+        }.build()
+        val job = launch { OctopusApi(client).discoverLatestAgileProduct() }
+        try {
+            val call = started.await()
+            job.cancelAndJoin()
+            assertTrue(call.isCanceled())
+        } finally {
+            release.countDown()
+        }
     }
 
     @Test

@@ -3,15 +3,19 @@ package com.nedrichards.agileprices
 import java.io.IOException
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 
 interface OctopusClient {
     suspend fun discoverLatestAgileProduct(): ProductDetailDto
@@ -25,9 +29,9 @@ interface OctopusClient {
 }
 
 class OctopusApi(
-    client: OkHttpClient = OkHttpClient(),
+    client: OkHttpClient = sharedClient,
     private val json: Json = Json { ignoreUnknownKeys = true },
-    private val baseUrl: String = "https://api.octopus.energy/v1/",
+    baseUrl: String = "https://api.octopus.energy/v1/",
 ) : OctopusClient {
     private val client = client.newBuilder().followRedirects(false).build()
     private val productsUrl = "${baseUrl}products/".toHttpUrl()
@@ -97,28 +101,46 @@ class OctopusApi(
     }
 
     private companion object {
+        val sharedClient by lazy {
+            OkHttpClient.Builder().callTimeout(java.time.Duration.ofSeconds(20)).build()
+        }
         const val MAX_PAGES = 32
         const val MAX_PAGE_BYTES = 2L * 1024 * 1024
     }
 
     private suspend inline fun <reified T> get(url: HttpUrl): T =
         withContext(Dispatchers.IO) {
-            val response = client.newCall(Request.Builder().url(url).build()).execute()
-            response.use {
-                if (!it.isSuccessful) {
-                    throw OctopusApiException(
-                        message = "Octopus API returned HTTP ${it.code}.",
-                        statusCode = it.code,
-                    )
-                }
-                if (it.body.source().request(MAX_PAGE_BYTES + 1)) {
-                    throw IOException("Octopus API response too large.")
-                }
-                val body = it.body.string()
-                if (body.isBlank()) throw IOException("Octopus API returned an empty response.")
-                json.decodeFromString<T>(body)
+            val body = suspendCancellableCoroutine<String> { continuation ->
+                val call = client.newCall(Request.Builder().url(url).build())
+                continuation.invokeOnCancellation { call.cancel() }
+                call.enqueue(object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        continuation.resumeWith(Result.failure(e))
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        // Keep cancellation active through body reads and close even if the caller left.
+                        continuation.resumeWith(runCatching { response.use { it.readPage() } })
+                    }
+                })
             }
+            json.decodeFromString<T>(body)
         }
+
+    private fun Response.readPage(): String {
+        if (!isSuccessful) {
+            throw OctopusApiException(
+                message = "Octopus API returned HTTP $code.",
+                statusCode = code,
+            )
+        }
+        if (body.source().request(MAX_PAGE_BYTES + 1)) {
+            throw IOException("Octopus API response too large.")
+        }
+        return body.string().also {
+            if (it.isBlank()) throw IOException("Octopus API returned an empty response.")
+        }
+    }
 }
 
 fun selectLatestActiveAgileProduct(
