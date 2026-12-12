@@ -618,7 +618,7 @@ private fun PhoneInteractivePriceGraph(
     val defaultIndex = visiblePrices.indexOfFirst { it.validFrom <= now && it.validTo > now }
         .takeIf { it >= 0 }
         ?: 0
-    var selectedStart by remember(prices) { mutableStateOf<Instant?>(null) }
+    var selectedStart by remember { mutableStateOf<Instant?>(null) }
     val selectedIndex = selectedStart
         ?.let { start -> visiblePrices.indexOfFirst { it.validFrom == start } }
         ?.takeIf { it >= 0 }

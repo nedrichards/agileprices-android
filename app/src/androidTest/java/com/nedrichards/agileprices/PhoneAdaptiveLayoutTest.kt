@@ -514,7 +514,9 @@ class PhoneAdaptiveLayoutTest {
             AgilePricesContent(
                 surface = AgileSurface.Phone,
                 adaptiveWidthClass = AdaptiveWidthClass.Compact,
-                snapshot = loadedSnapshot(settings()),
+                snapshot = loadedSnapshot(settings()).copy(
+                    sparklinePrices = samplePrices().filter { it.validTo > clockNow },
+                ),
                 settings = settings(),
                 now = clockNow,
                 busy = false,
