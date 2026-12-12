@@ -8,6 +8,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -53,6 +57,30 @@ class WearProfileLayoutTest {
         compose.onNodeWithText("Finish in 2h · 4.2p avg").assertIsDisplayed()
         compose.onNodeWithTag("price_list").performScrollToNode(hasText("Setup"))
         compose.onNodeWithText("Setup").assertIsDisplayed()
+    }
+
+    @Test
+    fun smallRoundPlanningControlsExposeLimitsAndAllowAdjustment() {
+        var duration = 30
+        compose.setContent {
+            WearProfile(width = 192.dp, height = 192.dp, fontScale = 1.3f) {
+                PriceScreen(
+                    snapshot = loadedSnapshot(),
+                    settings = settings().copy(loadDurationMinutes = 30),
+                    now = now,
+                    busy = false,
+                    message = null,
+                    onRefresh = {},
+                    onLoadDurationChanged = { duration = it },
+                    onSearchHorizonChanged = {},
+                    onChangeRegion = {},
+                )
+            }
+        }
+        compose.onNodeWithTag("price_list").performScrollToNode(hasContentDescription("Decrease Run time"))
+        compose.onNodeWithContentDescription("Decrease Run time").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Increase Run time").assertHeightIsAtLeast(48.dp).performClick()
+        compose.runOnIdle { assertEquals(60, duration) }
     }
 
     @Test

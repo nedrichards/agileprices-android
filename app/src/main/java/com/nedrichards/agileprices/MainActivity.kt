@@ -14,7 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.verticalScroll
@@ -49,12 +50,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -1015,9 +1013,14 @@ private fun StepperRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(label, modifier = Modifier.weight(1f), fontSize = 13.sp)
-        RoundAction(text = "-", contentDescription = "Decrease $label", enabled = minusEnabled, onClick = onMinus)
-        Text(value, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 13.sp)
+        RoundAction(text = "−", contentDescription = "Decrease $label", enabled = minusEnabled, onClick = onMinus)
+        Column(
+            modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {},
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(label, textAlign = TextAlign.Center, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, textAlign = TextAlign.Center, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        }
         RoundAction(text = "+", contentDescription = "Increase $label", enabled = plusEnabled, onClick = onPlus)
     }
 }
@@ -1045,11 +1048,11 @@ private fun PillAction(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxWidth()
-            .height(72.dp)
+            .heightIn(min = 56.dp)
             .clip(CircleShape)
             .background(background)
-            .tapTarget(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 18.dp),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
     ) {
         Text(
             text = text,
@@ -1082,37 +1085,15 @@ private fun RoundAction(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(40.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .background(background)
             .semantics { this.contentDescription = contentDescription }
-            .tapTarget(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
     ) {
         Text(text = text, color = foreground, fontSize = 18.sp, textAlign = TextAlign.Center)
     }
 }
-
-private fun Modifier.tapTarget(
-    enabled: Boolean,
-    onClick: () -> Unit,
-): Modifier =
-    this
-        .pointerInput(enabled, onClick) {
-            detectTapGestures(
-                onTap = {
-                    if (enabled) onClick()
-                },
-            )
-        }
-        .semantics {
-            if (enabled) {
-                role = Role.Button
-                onClick {
-                    onClick()
-                    true
-                }
-            }
-        }
 
 @Composable
 private fun PriceRow(price: PriceWindow) {
