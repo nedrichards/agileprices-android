@@ -148,6 +148,13 @@ class SnapshotPresentationTest {
     }
 
     @Test
+    fun expiredNegativePriceDoesNotGenerateAnAlert() {
+        val current = PriceWindow(Instant.EPOCH, Instant.EPOCH.plusSeconds(1800), -1.0)
+        val snapshot = PriceSnapshot(current, null, null, current.validTo, SnapshotStatus.Loaded)
+        assertNull(atOrBelowZeroAlert(snapshot, current.validTo))
+    }
+
+    @Test
     fun positivePriceCancelsAtOrBelowZeroAlert() {
         val positive = PriceWindow(
             validFrom = Instant.parse("2026-03-21T12:00:00Z"),

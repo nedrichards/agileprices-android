@@ -29,7 +29,7 @@ internal data class AtOrBelowZeroAlert(
 
 internal fun atOrBelowZeroAlert(snapshot: PriceSnapshot, now: Instant): AtOrBelowZeroAlert? {
     val current = snapshot.currentPrice ?: return null
-    if (current.pricePencePerKwh > 0.0) return null
+    if (now < current.validFrom || now >= current.validTo || current.pricePencePerKwh > 0.0) return null
 
     var cursor = current.validTo
     val futurePrices = snapshot.sparklinePrices
@@ -104,7 +104,9 @@ object NegativePriceNotifier {
 
         createChannel(appContext)
         val detail = alert.detailText(now)
-        val timeout = alert.positiveAt?.let { Duration.between(now, it).toMillis().coerceAtLeast(1) }
+        // The notification title quotes a specific rate. Never leave it visible
+        // beyond that slot if Android defers the boundary worker.
+        val timeout = Duration.between(now, alert.nextBoundary).toMillis().coerceAtLeast(1)
         try {
             NotificationManagerCompat.from(appContext).notify(
                 notificationId,
@@ -117,7 +119,7 @@ object NegativePriceNotifier {
                     .setOngoing(true)
                     .setOnlyAlertOnce(true)
                     .setPriority(NotificationCompat.PRIORITY_LOW)
-                    .apply { timeout?.let(::setTimeoutAfter) }
+                    .setTimeoutAfter(timeout)
                     .build(),
             )
         } catch (_: SecurityException) {
