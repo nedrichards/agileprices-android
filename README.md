@@ -33,7 +33,7 @@ Out of scope for this version: account API keys, usage history, export tariffs, 
 - `app/src/test/java/com/nedrichards/agileprices/` - unit tests for tariff and price logic.
 - `app/src/main/AndroidManifest.xml` - shared app, Tile and complication declarations.
 - `app/src/phone/AndroidManifest.xml` - phone widget and notification declarations.
-- `app/src/wear/AndroidManifest.xml` - Wear-only hardware requirement.
+- `app/src/wear/AndroidManifest.xml` - Watch hardware requirement, connectivity permissions, Tile and complication.
 - `gradle/libs.versions.toml` - dependency versions.
 
 ## Key implementation details
