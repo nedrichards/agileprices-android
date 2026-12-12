@@ -225,6 +225,34 @@ class OctopusApiTest {
         assertEquals("Octopus API returned an empty response.", error!!.message)
     }
 
+    @Test
+    fun paginationRejectsOtherOriginsPathsAndCyclesBeforeRequestingThem() = runTest {
+        for (next in listOf(
+            "http://octopus.test/v1/products/",
+            "https://other.test/v1/products/",
+            "https://octopus.test:8443/v1/products/",
+            "https://octopus.test/v1/other/",
+            "https://octopus.test/v1/products/",
+            "invalid",
+        )) {
+            val interceptor = JsonResponseInterceptor(
+                JsonRoute(matches = { true }, body = """{"next":"$next"}"""),
+            )
+            val failure = runCatching { api(interceptor).discoverLatestAgileProduct() }.exceptionOrNull()
+            assertTrue(next, failure is IOException)
+            assertEquals(1, interceptor.requests.size)
+        }
+    }
+
+    @Test
+    fun oversizedPagesFailBeforeDecoding() = runTest {
+        val interceptor = JsonResponseInterceptor(
+            JsonRoute(matches = { true }, body = "x".repeat(2 * 1024 * 1024 + 1)),
+        )
+        val failure = runCatching { api(interceptor).discoverLatestAgileProduct() }.exceptionOrNull()
+        assertTrue(failure is IOException)
+    }
+
     private fun api(interceptor: JsonResponseInterceptor): OctopusApi =
         OctopusApi(
             client = OkHttpClient.Builder()

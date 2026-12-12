@@ -7,7 +7,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -23,15 +25,18 @@ interface OctopusClient {
 }
 
 class OctopusApi(
-    private val client: OkHttpClient = OkHttpClient(),
+    client: OkHttpClient = OkHttpClient(),
     private val json: Json = Json { ignoreUnknownKeys = true },
     private val baseUrl: String = "https://api.octopus.energy/v1/",
 ) : OctopusClient {
+    private val client = client.newBuilder().followRedirects(false).build()
+    private val productsUrl = "${baseUrl}products/".toHttpUrl()
+
     override suspend fun discoverLatestAgileProduct(): ProductDetailDto {
         val latest = selectLatestActiveAgileProduct(fetchAllProducts(), Instant.now())
             ?: throw OctopusApiException("No active Agile import tariff was found.")
 
-        return get("${baseUrl}products/${latest.code}/")
+        return get(productsUrl.newBuilder().addPathSegment(latest.code).addPathSegment("").build())
     }
 
     override suspend fun standardUnitRates(
@@ -40,29 +45,27 @@ class OctopusApi(
         periodFrom: Instant,
         periodTo: Instant,
     ): List<PriceWindow> {
-        val base = (
-            "${baseUrl}products/$productCode" +
-                "/electricity-tariffs/$tariffCode/standard-unit-rates/"
-            ).toHttpUrl()
-                .newBuilder()
-                .addQueryParameter("period_from", periodFrom.toString())
-                .addQueryParameter("period_to", periodTo.toString())
-                .build()
-                .toString()
+        val base = productsUrl.newBuilder()
+            .addPathSegment(productCode)
+            .addPathSegment("electricity-tariffs")
+            .addPathSegment(tariffCode)
+            .addPathSegments("standard-unit-rates/")
+            .addQueryParameter("period_from", periodFrom.toString())
+            .addQueryParameter("period_to", periodTo.toString())
+            .build()
 
         val rates = mutableListOf<RateDto>()
-        var nextUrl: String? = base
-        while (nextUrl != null) {
-            val page = get<RatePageDto>(nextUrl)
+        forEachPage(base) { url ->
+            val page = get<RatePageDto>(url)
             rates += page.results
-            nextUrl = page.next
+            page.next
         }
 
         return rates.mapNotNull { rate ->
             val validFrom = parseInstantOrNull(rate.validFrom)
             val validTo = parseInstantOrNull(rate.validTo)
             val value = rate.valueIncVat
-            if (validFrom == null || validTo == null || value == null) {
+            if (validFrom == null || validTo == null || validTo <= validFrom || value == null) {
                 null
             } else {
                 PriceWindow(validFrom, validTo, value)
@@ -72,16 +75,33 @@ class OctopusApi(
 
     private suspend fun fetchAllProducts(): List<ProductSummaryDto> {
         val products = mutableListOf<ProductSummaryDto>()
-        var nextUrl: String? = "${baseUrl}products/"
-        while (nextUrl != null) {
-            val page = get<ProductListDto>(nextUrl)
+        forEachPage(productsUrl) { url ->
+            val page = get<ProductListDto>(url)
             products += page.results
-            nextUrl = page.next
+            page.next
         }
         return products
     }
 
-    private suspend inline fun <reified T> get(url: String): T =
+    // Pagination may change the query only. Bound both cycles and unique page chains.
+    private suspend fun forEachPage(first: HttpUrl, read: suspend (HttpUrl) -> String?) {
+        val seen = mutableSetOf<HttpUrl>()
+        var url = first
+        while (seen.size < MAX_PAGES && seen.add(url)) {
+            val next = read(url) ?: return
+            url = next.toHttpUrlOrNull()
+                ?.takeIf { it == first.newBuilder().encodedQuery(it.encodedQuery).build() }
+                ?: throw IOException("Invalid Octopus pagination link.")
+        }
+        throw IOException("Too many Octopus API pages.")
+    }
+
+    private companion object {
+        const val MAX_PAGES = 32
+        const val MAX_PAGE_BYTES = 2L * 1024 * 1024
+    }
+
+    private suspend inline fun <reified T> get(url: HttpUrl): T =
         withContext(Dispatchers.IO) {
             val response = client.newCall(Request.Builder().url(url).build()).execute()
             response.use {
@@ -90,6 +110,9 @@ class OctopusApi(
                         message = "Octopus API returned HTTP ${it.code}.",
                         statusCode = it.code,
                     )
+                }
+                if (it.body.source().request(MAX_PAGE_BYTES + 1)) {
+                    throw IOException("Octopus API response too large.")
                 }
                 val body = it.body.string()
                 if (body.isBlank()) throw IOException("Octopus API returned an empty response.")
