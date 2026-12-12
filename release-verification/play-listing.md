@@ -60,7 +60,7 @@ Recommended order and captions:
 7. Complication screenshot - Add the SHORT_TEXT complication to show the current Agile price on a watch face.
 
 Tile metadata is already present in the app manifest and uses
-`app/src/main/res/drawable/tile_preview.xml` as the Wear Tile preview. The
+`app/src/wear/res/drawable/tile_preview.xml` as the Wear Tile preview. The
 complication service is declared as a SHORT_TEXT provider with the label
 `Agile current price`.
 

@@ -204,11 +204,11 @@ private fun AgilePricesApp(
     ) { granted ->
         if (granted) {
             actionMessage = null
-            scope.launch { NegativePriceNotifier.update(appContext) }
+            scope.launch { priceAlerts?.update(appContext) }
         } else {
             actionMessage = "Notification permission was not granted. You can still enable it in Android settings."
         }
-        NegativePriceNotifier.openNotificationSettings(appContext)
+        priceAlerts?.openNotificationSettings(appContext)
     }
 
     val now = appState.now
@@ -330,7 +330,7 @@ private fun AgilePricesApp(
             ) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else {
-                NegativePriceNotifier.openNotificationSettings(appContext)
+                priceAlerts?.openNotificationSettings(appContext)
             }
         },
     )

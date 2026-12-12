@@ -1099,12 +1099,12 @@ private fun PhoneStatusAndSetupPanel(
             val context = LocalContext.current
             val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
             var alertsEnabled by remember(context) {
-                mutableStateOf(NegativePriceNotifier.alertsEnabled(context))
+                mutableStateOf(priceAlerts?.alertsEnabled(context) == true)
             }
             androidx.compose.runtime.DisposableEffect(lifecycleOwner, context) {
                 val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
                     if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                        alertsEnabled = NegativePriceNotifier.alertsEnabled(context)
+                        alertsEnabled = priceAlerts?.alertsEnabled(context) == true
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)

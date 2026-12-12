@@ -20,39 +20,9 @@ import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
-internal data class AtOrBelowZeroAlert(
-    val currentPrice: PriceWindow,
-    val positiveAt: Instant?,
-    val nextBoundary: Instant,
-)
+internal val priceAlerts: PriceAlerts? = NegativePriceNotifier
 
-internal fun atOrBelowZeroAlert(snapshot: PriceSnapshot, now: Instant): AtOrBelowZeroAlert? {
-    val current = snapshot.currentPrice ?: return null
-    if (now < current.validFrom || now >= current.validTo || current.pricePencePerKwh > 0.0) return null
-
-    var cursor = current.validTo
-    val futurePrices = snapshot.sparklinePrices
-        .filter { it.validFrom >= current.validTo && it.validTo > now }
-        .sortedByValidFrom()
-    for (price in futurePrices) {
-        if (price.validFrom != cursor || price.pricePencePerKwh > 0.0) break
-        cursor = price.validTo
-    }
-
-    return AtOrBelowZeroAlert(
-        currentPrice = current,
-        positiveAt = futurePrices.firstOrNull { it.validFrom == cursor && it.pricePencePerKwh > 0.0 }?.validFrom,
-        nextBoundary = current.validTo,
-    )
-}
-
-internal fun AtOrBelowZeroAlert.detailText(now: Instant): String {
-    val positiveAt = positiveAt ?: return "At or below zero until ${formatTime(nextBoundary)}; later rates unavailable"
-    val remaining = Duration.between(now, positiveAt).toCompactDurationText()
-    return "At or below zero for $remaining; positive from ${formatTime(positiveAt)}"
-}
-
-object NegativePriceNotifier {
+private object NegativePriceNotifier : PriceAlerts {
     private const val channelId = "at_or_below_zero_prices"
     private const val notificationId = 41
     private const val updateWorkName = "at-or-below-zero-price-notification"
@@ -62,14 +32,13 @@ object NegativePriceNotifier {
             (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
 
-    fun alertsEnabled(context: Context): Boolean {
+    override fun alertsEnabled(context: Context): Boolean {
         if (!canPost(context)) return false
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
         val channel = context.getSystemService(NotificationManager::class.java).getNotificationChannel(channelId)
         return channel != null && channel.importance != NotificationManager.IMPORTANCE_NONE
     }
 
-    fun openNotificationSettings(context: Context) {
+    override fun openNotificationSettings(context: Context) {
         createChannel(context)
         val channelSettings = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
@@ -83,9 +52,9 @@ object NegativePriceNotifier {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    suspend fun update(
+    override suspend fun update(
         context: Context,
-        scheduleNextBoundary: Boolean = true,
+        scheduleNextBoundary: Boolean,
     ): Instant? {
         val appContext = context.applicationContext
         if (!canPost(appContext)) {
@@ -138,7 +107,6 @@ object NegativePriceNotifier {
     }
 
     private fun createChannel(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(
                 channelId,

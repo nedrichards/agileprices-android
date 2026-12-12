@@ -1,0 +1,5 @@
+<resources>
+    <string name="tile_label">Agile Prices</string>
+    <string name="tile_description">Current Agile electricity price and cheapest window</string>
+    <string name="complication_label">Agile current price</string>
+</resources>
