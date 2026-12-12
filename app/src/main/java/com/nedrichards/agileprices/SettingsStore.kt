@@ -20,15 +20,15 @@ private val Context.agilePreferences: DataStore<Preferences> by preferencesDataS
 interface SettingsDataSource {
     val settings: Flow<AgileSettings>
 
-    suspend fun saveSelectedTariff(regionCode: String, tariffCode: String)
+    suspend fun saveSelectedTariff(regionCode: String, tariffCode: String, previousTariff: String? = null)
 
     suspend fun saveLoadDurationMinutes(value: Int)
 
     suspend fun saveSearchHorizonMinutes(value: Int)
 
-    suspend fun saveCache(prices: List<PriceWindow>, fetchedAt: Instant, message: String?)
+    suspend fun saveCache(tariffCode: String, prices: List<PriceWindow>, fetchedAt: Instant, message: String?)
 
-    suspend fun saveRefreshMessage(message: String)
+    suspend fun saveRefreshMessage(tariffCode: String, message: String)
 }
 
 class SettingsStore internal constructor(
@@ -52,8 +52,9 @@ class SettingsStore internal constructor(
         )
     }
 
-    override suspend fun saveSelectedTariff(regionCode: String, tariffCode: String) {
+    override suspend fun saveSelectedTariff(regionCode: String, tariffCode: String, previousTariff: String?) {
         dataStore.edit { preferences ->
+            if (previousTariff != null && preferences[Keys.selectedTariffCode] != previousTariff) return@edit
             preferences[Keys.selectedRegionCode] = regionCode
             preferences[Keys.selectedTariffCode] = tariffCode
             preferences.remove(Keys.cachedPrices)
@@ -74,8 +75,9 @@ class SettingsStore internal constructor(
         }
     }
 
-    override suspend fun saveCache(prices: List<PriceWindow>, fetchedAt: Instant, message: String?) {
+    override suspend fun saveCache(tariffCode: String, prices: List<PriceWindow>, fetchedAt: Instant, message: String?) {
         dataStore.edit { preferences ->
+            if (preferences[Keys.selectedTariffCode] != tariffCode) return@edit
             preferences[Keys.cachedPrices] = encodePrices(prices.sortedByValidFrom())
             preferences[Keys.fetchedAt] = fetchedAt.toString()
             if (message == null) {
@@ -86,8 +88,9 @@ class SettingsStore internal constructor(
         }
     }
 
-    override suspend fun saveRefreshMessage(message: String) {
+    override suspend fun saveRefreshMessage(tariffCode: String, message: String) {
         dataStore.edit { preferences ->
+            if (preferences[Keys.selectedTariffCode] != tariffCode) return@edit
             preferences[Keys.lastRefreshMessage] = message
         }
     }

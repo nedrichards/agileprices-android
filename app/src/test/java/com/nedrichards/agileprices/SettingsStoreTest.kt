@@ -41,7 +41,7 @@ class SettingsStoreTest {
         store.saveSelectedTariff(regionCode = "_C", tariffCode = "E-1R-AGILE-26-05-01-C")
         store.saveLoadDurationMinutes(999)
         store.saveSearchHorizonMinutes(1)
-        store.saveRefreshMessage("Waiting for rates")
+        store.saveRefreshMessage("E-1R-AGILE-26-05-01-C", "Waiting for rates")
 
         val settings = store.settings.firstValue()
 
@@ -57,7 +57,9 @@ class SettingsStoreTest {
         val store = createStore()
         val fetchedAt = Instant.parse("2026-06-05T12:00:00Z")
 
+        store.saveSelectedTariff("_C", "old")
         store.saveCache(
+            tariffCode = "old",
             prices = listOf(
                 PriceWindow(
                     validFrom = Instant.parse("2026-06-05T12:30:00Z"),
@@ -86,9 +88,28 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun lateResultsAndRolloverCannotOverwriteANewRegion() = runTest {
+        val store = createStore()
+        store.saveSelectedTariff("_C", "old")
+        store.saveSelectedTariff("_D", "new")
+        store.saveSelectedTariff("_C", "replacement", previousTariff = "old")
+        store.saveCache("old", listOf(PriceWindow(Instant.EPOCH, Instant.EPOCH.plusSeconds(1800), 1.0)), Instant.EPOCH, null)
+        store.saveRefreshMessage("old", "Old failure")
+
+        val settings = store.settings.firstValue()
+        assertEquals("_D", settings.selectedRegionCode)
+        assertEquals("new", settings.selectedTariffCode)
+        assertEquals(emptyList<PriceWindow>(), settings.cachedPrices)
+        assertNull(settings.fetchedAt)
+        assertNull(settings.lastRefreshMessage)
+    }
+
+    @Test
     fun selectedTariffClearsCachedPricesAndRefreshMetadata() = runTest {
         val store = createStore()
+        store.saveSelectedTariff("_C", "old")
         store.saveCache(
+            tariffCode = "old",
             prices = listOf(
                 PriceWindow(
                     validFrom = Instant.parse("2026-06-05T12:00:00Z"),

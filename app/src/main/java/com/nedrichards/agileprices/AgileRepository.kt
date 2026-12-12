@@ -45,8 +45,6 @@ class AgileRepository(
         settingsStore.saveSelectedTariff(regionCode = regionCode, tariffCode = tariff.code)
         runCatchingPreservingCancellation {
             refresh(tariffCode = tariff.code)
-        }.onFailure { error ->
-            settingsStore.saveRefreshMessage(error.userFacingRefreshMessage())
         }
         return tariff
     }
@@ -99,6 +97,7 @@ class AgileRepository(
             }
             val sortedPrices = prices.sortedByValidFrom()
             settingsStore.saveCache(
+                tariffCode = tariffCode,
                 prices = sortedPrices,
                 fetchedAt = now,
                 message = if (sortedPrices.isEmpty()) "No future rates were returned." else null,
@@ -113,6 +112,7 @@ class AgileRepository(
             }
             val detail = error.userFacingRefreshMessage()
             settingsStore.saveRefreshMessage(
+                tariffCode,
                 if (hasCachedPrices) {
                     "Using cached prices. Last refresh failed: $detail"
                 } else {
@@ -136,7 +136,7 @@ class AgileRepository(
             throw OctopusApiException("No newer Agile tariff was found for ${regionCodeToName[regionCode] ?: regionCode}.")
         }
 
-        settingsStore.saveSelectedTariff(regionCode = regionCode, tariffCode = tariff.code)
+        settingsStore.saveSelectedTariff(regionCode, tariff.code, previousTariffCode)
         refresh(tariffCode = tariff.code)
     }
 

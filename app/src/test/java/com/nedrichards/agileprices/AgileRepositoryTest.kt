@@ -374,7 +374,8 @@ class AgileRepositoryTest {
             emitAll(state)
         }
 
-        override suspend fun saveSelectedTariff(regionCode: String, tariffCode: String) {
+        override suspend fun saveSelectedTariff(regionCode: String, tariffCode: String, previousTariff: String?) {
+            if (previousTariff != null && state.value.selectedTariffCode != previousTariff) return
             state.value = state.value.copy(
                 selectedRegionCode = regionCode,
                 selectedTariffCode = tariffCode,
@@ -392,7 +393,8 @@ class AgileRepositoryTest {
             state.value = state.value.copy(searchHorizonMinutes = value.coerceIn(60, 1440))
         }
 
-        override suspend fun saveCache(prices: List<PriceWindow>, fetchedAt: Instant, message: String?) {
+        override suspend fun saveCache(tariffCode: String, prices: List<PriceWindow>, fetchedAt: Instant, message: String?) {
+            if (state.value.selectedTariffCode != tariffCode) return
             state.value = state.value.copy(
                 cachedPrices = prices,
                 fetchedAt = fetchedAt,
@@ -400,7 +402,8 @@ class AgileRepositoryTest {
             )
         }
 
-        override suspend fun saveRefreshMessage(message: String) {
+        override suspend fun saveRefreshMessage(tariffCode: String, message: String) {
+            if (state.value.selectedTariffCode != tariffCode) return
             state.value = state.value.copy(lastRefreshMessage = message)
         }
     }
