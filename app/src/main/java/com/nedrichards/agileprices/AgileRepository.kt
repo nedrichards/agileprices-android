@@ -104,7 +104,9 @@ class AgileRepository(
             )
             surfaceUpdater?.requestUpdates()
         }.onFailure { error ->
-            if (allowTariffRollover && regionCode != null && error is OctopusApiException) {
+            if (allowTariffRollover && regionCode != null &&
+                error is OctopusApiException && (error.statusCode == 404 || error.statusCode == 410)
+            ) {
                 val recovered = runCatchingPreservingCancellation {
                     refreshLatestTariffForRegion(regionCode = regionCode, previousTariffCode = tariffCode)
                 }.isSuccess

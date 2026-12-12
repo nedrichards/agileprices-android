@@ -333,6 +333,19 @@ class AgileRepositoryTest {
     }
 
     @Test
+    fun onlyMissingTariffsTriggerRediscoveryAfterHttpFailure() = runTest {
+        for (status in listOf(404, 410, 429, 500, 503)) {
+            val settings = FakeSettingsDataSource()
+            settings.saveSelectedTariff("_C", "E-1R-AGILE-24-10-01-C")
+            val client = FakeOctopusClient(standardRatesError = OctopusApiException("Failed", status))
+            val failure = runCatching { AgileRepository(settings, client).refresh() }.exceptionOrNull()
+
+            assertEquals(status, (failure as OctopusApiException).statusCode)
+            assertEquals(if (status == 404 || status == 410) 1 else 0, client.discoveries)
+        }
+    }
+
+    @Test
     fun refreshWithCachedPricesShowsClockHintWhenSecureConnectionFails() = runTest {
         val cachedPrice = PriceWindow(
             validFrom = fixedNow.minusSeconds(30 * 60),
@@ -426,7 +439,13 @@ class AgileRepositoryTest {
         private val standardRates: List<PriceWindow> = emptyList(),
         private val standardRatesError: Throwable? = null,
     ) : OctopusClient {
-        override suspend fun discoverLatestAgileProduct(): ProductDetailDto = product
+        var discoveries = 0
+            private set
+
+        override suspend fun discoverLatestAgileProduct(): ProductDetailDto {
+            discoveries++
+            return product
+        }
 
         override suspend fun standardUnitRates(
             productCode: String,
