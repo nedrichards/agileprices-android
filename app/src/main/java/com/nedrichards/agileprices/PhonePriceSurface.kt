@@ -69,6 +69,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -607,11 +608,13 @@ private fun PhoneInteractivePriceGraph(
     chartHeight: Dp = 140.dp,
     graphHorizon: Duration = Duration.ofHours(24),
 ) {
-    val visiblePrices = prices
-        .filter { it.validTo > now && it.validFrom < now.plus(graphHorizon) }
+    val visiblePrices = remember(prices, now, graphHorizon) {
+        val end = now.plus(graphHorizon)
+        prices.filter { it.validTo > now && it.validFrom < end }
+    }
     if (visiblePrices.size < 2) return
 
-    val label = sparklineLabel(visiblePrices, now)
+    val label = remember(visiblePrices, now) { sparklineLabel(visiblePrices, now) }
     val defaultIndex = visiblePrices.indexOfFirst { it.validFrom <= now && it.validTo > now }
         .takeIf { it >= 0 }
         ?: 0
@@ -622,25 +625,34 @@ private fun PhoneInteractivePriceGraph(
         ?: defaultIndex
     val coercedSelectedIndex = selectedIndex.coerceIn(visiblePrices.indices)
     val selectedPrice = visiblePrices[coercedSelectedIndex]
-    val cheapestIndex = visiblePrices.indices.minBy { visiblePrices[it].pricePencePerKwh }
+    val cheapestIndex = remember(visiblePrices) {
+        visiblePrices.indices.minBy { visiblePrices[it].pricePencePerKwh }
+    }
     val cheapestPrice = visiblePrices[cheapestIndex]
-    val minPrice = visiblePrices.minOf { it.pricePencePerKwh }
-    val maxPrice = visiblePrices.maxOf { it.pricePencePerKwh }
+    val minPrice = cheapestPrice.pricePencePerKwh
+    val maxPrice = remember(visiblePrices) { visiblePrices.maxOf { it.pricePencePerKwh } }
     val priceRange = (maxPrice - minPrice).takeIf { it > 0.0 } ?: 1.0
-    val dayTransition = firstPriceGraphDayTransition(visiblePrices, now)
-    val graphInsights = priceGraphInsights(
-        prices = visiblePrices,
-        cheapestPrice = cheapestPrice,
-        minPrice = minPrice,
-        maxPrice = maxPrice,
-        now = now,
-    )
+    val dayTransition = remember(visiblePrices, now) { firstPriceGraphDayTransition(visiblePrices, now) }
+    val graphInsights = remember(visiblePrices, now) {
+        priceGraphInsights(visiblePrices, cheapestPrice, minPrice, maxPrice, now)
+    }
     val lineColor = MaterialTheme.colorScheme.primary
     val markerColor = MaterialTheme.colorScheme.onSurface
     val baselineColor = MaterialTheme.colorScheme.outlineVariant
     val highlightColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
     val selectedColor = MaterialTheme.colorScheme.tertiary
     val cheapestColor = MaterialTheme.colorScheme.error
+    val density = LocalDensity.current.density
+    val dayLabelPaint = remember(baselineColor, density) {
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            color = baselineColor.toArgb()
+            textSize = 11f * density
+        }
+    }
+    val zeroLabelPaint = remember(dayLabelPaint) {
+        AndroidPaint(dayLabelPaint).apply { textAlign = AndroidPaint.Align.RIGHT }
+    }
+    val dayDivider = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f)) }
     val selectedStatus = selectedPrice.bestWindowStatus(bestWindow)
     val selectedPriceText = buildString {
         append(selectedPrice.pricePencePerKwh.formatPrice())
@@ -785,11 +797,6 @@ private fun PhoneInteractivePriceGraph(
                         end = Offset(size.width, zeroY),
                         strokeWidth = 1f,
                     )
-                    val zeroLabelPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-                        color = baselineColor.toArgb()
-                        textSize = 11f * density
-                        textAlign = AndroidPaint.Align.RIGHT
-                    }
                     drawContext.canvas.nativeCanvas.drawText(
                         "0p",
                         size.width - 4f,
@@ -805,12 +812,8 @@ private fun PhoneInteractivePriceGraph(
                         start = Offset(boundaryX, 0f),
                         end = Offset(boundaryX, size.height),
                         strokeWidth = 1f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)),
+                        pathEffect = dayDivider,
                     )
-                    val dayLabelPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-                        color = baselineColor.toArgb()
-                        textSize = 11f * density
-                    }
                     drawContext.canvas.nativeCanvas.drawText(
                         transition.label,
                         (boundaryX + 5f).coerceAtMost(size.width - dayLabelPaint.measureText(transition.label) - 4f),
