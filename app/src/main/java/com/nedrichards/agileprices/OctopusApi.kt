@@ -152,6 +152,9 @@ fun selectLatestActiveAgileProduct(
             val code = product.code.uppercase()
             code.contains("AGILE") &&
                 !code.contains("EXPORT") &&
+                !code.contains("OUTGOING") &&
+                (product.direction == null || product.direction.equals("IMPORT", ignoreCase = true)) &&
+                (product.availableFrom == null || parseInstantOrNull(product.availableFrom)?.isAfter(now) == false) &&
                 product.isBusiness != true &&
                 (product.availableTo == null || (parseInstantOrNull(product.availableTo)?.isAfter(now) == true))
         }
@@ -200,6 +203,7 @@ data class ProductSummaryDto(
     val availableTo: String? = null,
     @SerialName("is_business")
     val isBusiness: Boolean? = null,
+    val direction: String? = null,
 )
 
 @Serializable

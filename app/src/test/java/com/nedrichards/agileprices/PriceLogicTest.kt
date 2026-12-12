@@ -477,6 +477,20 @@ class PriceLogicTest {
         val now = Instant.parse("2026-06-05T12:00:00Z")
         val products = listOf(
             ProductSummaryDto(
+                code = "AGILE-OUTGOING-26-05-30",
+                availableFrom = "2026-05-30T00:00:00Z",
+            ),
+            ProductSummaryDto(
+                code = "AGILE-26-05-31",
+                direction = "EXPORT",
+                availableFrom = "2026-05-31T00:00:00Z",
+            ),
+            ProductSummaryDto(
+                code = "AGILE-26-06-06",
+                direction = "IMPORT",
+                availableFrom = "2026-06-06T00:00:00Z",
+            ),
+            ProductSummaryDto(
                 code = "AGILE-OLD",
                 availableFrom = "2024-01-01T00:00:00Z",
                 availableTo = "2026-01-01T00:00:00Z",
