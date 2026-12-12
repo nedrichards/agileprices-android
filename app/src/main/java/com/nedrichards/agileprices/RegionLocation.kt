@@ -194,10 +194,10 @@ internal class RegionLocationSuggester(private val context: Context) {
         val generation = ++requestGeneration
         runCatching {
             locationManager.getCurrentLocation(provider, cancellationSignal, mainExecutor) { location: Location? ->
+                // A queued callback may outlive cancellation or the activity's executor.
+                if (generation != requestGeneration) return@getCurrentLocation
                 if (location == null) {
-                    if (generation == requestGeneration) {
-                        onResult(Result.failure(IllegalStateException("Could not determine your location.")))
-                    }
+                    onResult(Result.failure(IllegalStateException("Could not determine your location.")))
                 } else {
                     lookupExecutor.execute {
                         val result = runCatching { matchLocationToRegion(location) }
