@@ -71,7 +71,11 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -725,12 +729,25 @@ private fun PhoneInteractivePriceGraph(
                         )
                     }
                     .semantics {
+                        progressBarRangeInfo = ProgressBarRangeInfo(
+                            coercedSelectedIndex.toFloat(),
+                            0f..visiblePrices.lastIndex.toFloat(),
+                            steps = visiblePrices.size - 2,
+                        )
+                        setProgress { requested ->
+                            if (!requested.isFinite()) return@setProgress false
+                            val index = requested.roundToInt().coerceIn(visiblePrices.indices)
+                            if (index == coercedSelectedIndex) return@setProgress false
+                            selectedStart = visiblePrices[index].validFrom
+                            true
+                        }
                         contentDescription = buildString {
                             append("$label price graph")
                             if (minPrice < 0.0 && maxPrice > 0.0) append(" with zero-price baseline")
                             dayTransition?.let { append(" and ${it.label} boundary") }
-                            append(". Selected ${formatWindowRange(selectedPrice.validFrom, selectedPrice.validTo, now)} at ${selectedPrice.pricePencePerKwh.formatPrice()} pence per kilowatt hour")
                         }
+                        stateDescription = "${formatWindowRange(selectedPrice.validFrom, selectedPrice.validTo, now)} " +
+                            "at ${selectedPrice.pricePencePerKwh.formatPrice()} pence per kilowatt hour"
                     },
             ) {
                 val top = 8f
@@ -1025,7 +1042,10 @@ private fun PhoneDurationControl(
             onValueChange = onValueChanged,
             valueRange = range,
             steps = steps,
-            modifier = Modifier.semantics { contentDescription = "Adjust phone $label" },
+            modifier = Modifier.semantics {
+                contentDescription = "Adjust phone $label"
+                stateDescription = valueText
+            },
         )
     }
 }

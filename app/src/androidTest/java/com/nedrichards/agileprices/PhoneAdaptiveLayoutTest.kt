@@ -422,7 +422,7 @@ class PhoneAdaptiveLayoutTest {
 
     @Test
     @OptIn(ExperimentalTestApi::class)
-    fun phoneGraphSupportsHorizontalKeySelection() {
+    fun phoneGraphSupportsHorizontalKeysAndAccessibilitySelection() {
         compose.setContent {
             AgilePricesContent(
                 surface = AgileSurface.Phone,
@@ -459,6 +459,11 @@ class PhoneAdaptiveLayoutTest {
         compose.onNodeWithText("12:00-12:30").assertIsDisplayed()
         compose.onNode(hasText("8.2p/kWh") and hasAnyAncestor(hasTestTag("phone_selected_price")))
             .assertIsDisplayed()
+
+        compose.onNodeWithTag("phone_price_sparkline")
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
+        compose.onNodeWithText("12:30-13:00").assertIsDisplayed()
+        compose.onNodeWithText("11.0p/kWh").assertIsDisplayed()
     }
 
     @Test
