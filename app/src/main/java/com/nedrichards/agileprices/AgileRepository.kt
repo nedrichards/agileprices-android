@@ -212,11 +212,15 @@ class AgileRepository(
     }
 }
 
-private fun Throwable.userFacingRefreshMessage(): String {
+internal fun Throwable.userFacingRefreshMessage(): String {
     if (looksLikeDeviceClockTlsFailure()) {
-        return "Secure connection failed. Check the watch/emulator date and time, then try again."
+        return "Secure connection failed. Check your device’s date and time, then try again."
     }
-    return message ?: "Could not refresh prices."
+    return when (this) {
+        is OctopusApiException -> message ?: "Could not refresh prices."
+        is java.io.IOException -> "Could not load prices. Check your connection and try again."
+        else -> "Could not read prices. Try again later."
+    }
 }
 
 private fun Throwable.looksLikeDeviceClockTlsFailure(): Boolean {

@@ -176,7 +176,7 @@ private fun AgilePricesApp(
                                 RefreshWorker.schedule(appContext)
                                 choosingRegion = false
                             }
-                            .onFailure { actionMessage = it.message ?: "Setup failed" }
+                            .onFailure { actionMessage = it.userFacingRefreshMessage() }
                     } finally {
                         busy = false
                     }
@@ -227,7 +227,7 @@ private fun AgilePricesApp(
             actionMessage = "Refreshing"
             try {
                 runCatchingPreservingCancellation { repository.refresh() }
-                    .onFailure { actionMessage = it.message ?: "Refresh failed" }
+                    .onFailure { actionMessage = it.userFacingRefreshMessage() }
                     .onSuccess { actionMessage = null }
             } catch (error: CancellationException) {
                 actionMessage = null
@@ -265,7 +265,7 @@ private fun AgilePricesApp(
                             actionMessage = null
                             choosingRegion = false
                         }
-                        .onFailure { actionMessage = it.message ?: "Setup failed" }
+                        .onFailure { actionMessage = it.userFacingRefreshMessage() }
                 } catch (error: CancellationException) {
                     actionMessage = null
                     throw error
@@ -281,7 +281,7 @@ private fun AgilePricesApp(
                 try {
                     runCatchingPreservingCancellation { repository.refresh() }
                         .onSuccess { actionMessage = null }
-                        .onFailure { actionMessage = it.message ?: "Refresh failed" }
+                        .onFailure { actionMessage = it.userFacingRefreshMessage() }
                 } catch (error: CancellationException) {
                     actionMessage = null
                     throw error

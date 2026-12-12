@@ -38,6 +38,19 @@ class AgileRepositoryTest {
     }
 
     @Test
+    fun refreshDoesNotPersistResponseOrTransportDetails() = runTest {
+        for (error in listOf(java.io.IOException("private host"), IllegalArgumentException("raw response"))) {
+            val settings = FakeSettingsDataSource()
+            val repository = AgileRepository(settings, FakeOctopusClient(standardRatesError = error))
+            repository.configureRegion("_C")
+
+            val message = settings.settings.first().lastRefreshMessage
+            assertEquals(error.userFacingRefreshMessage(), message)
+            assertEquals(false, message!!.contains(error.message!!))
+        }
+    }
+
+    @Test
     fun configureRegionShowsClockHintWhenSecureConnectionFails() = runTest {
         val settings = FakeSettingsDataSource()
         val repository = AgileRepository(
@@ -54,7 +67,7 @@ class AgileRepositoryTest {
         assertEquals("_C", saved.selectedRegionCode)
         assertEquals("E-1R-AGILE-24-10-01-C", saved.selectedTariffCode)
         assertEquals(
-            "Secure connection failed. Check the watch/emulator date and time, then try again.",
+            "Secure connection failed. Check your device’s date and time, then try again.",
             saved.lastRefreshMessage,
         )
     }
@@ -349,7 +362,7 @@ class AgileRepositoryTest {
         val saved = settings.settings.first()
 
         assertEquals(
-            "Using cached prices. Last refresh failed: Secure connection failed. Check the watch/emulator date and time, then try again.",
+            "Using cached prices. Last refresh failed: Secure connection failed. Check your device’s date and time, then try again.",
             saved.lastRefreshMessage,
         )
     }
