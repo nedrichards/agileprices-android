@@ -34,12 +34,13 @@ jobs:
           printf 'Built checkout: %s\nRunner: %s\n' "$GITHUB_SHA" "$RUNNER_ARCH" > .ci-results/BUILD_INFO.txt
           find . -path '*/build/outputs/apk/*' -name '*.apk' -type f -print0 | sort -z | xargs -0 -r sha256sum > .ci-results/SHA256SUMS
       - name: Upload installable debug APKs
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: agileprices-android-debug-${{ github.sha }}
           path: '**/build/outputs/apk/**/debug/*.apk'
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 2
       - name: Summarize verification
         if: always()
         run: python3 .github/scripts/verification-summary.py
@@ -60,7 +61,7 @@ jobs:
           name: release-build-apks-${{ github.sha }}
           path: '**/build/outputs/apk/**/release/*.apk'
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
 
       - name: Preserve APK provenance
         if: always()
@@ -70,7 +71,7 @@ jobs:
           path: .ci-results/
           include-hidden-files: true
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 1
   release:
     name: Draft development APK release
     if: startsWith(github.ref, 'refs/tags/v')
