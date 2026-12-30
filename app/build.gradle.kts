@@ -82,6 +82,7 @@ android {
     }
     defaultConfig {
         applicationId = "com.nedrichards.agileprices"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 30
         targetSdk = 36
         versionCode = baseVersionCode * 10

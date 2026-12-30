@@ -8,6 +8,48 @@ import org.junit.Test
 
 class PriceSurfacePresentationTest {
     @Test
+    fun lowestIntervalCombinesAdjacentEqualLowsOnly() {
+        val now = Instant.parse("2026-01-05T12:00:00Z")
+        fun slot(index: Long) = PriceWindow(now.plusSeconds(index * 1800), now.plusSeconds((index + 1) * 1800), -2.0)
+        val slots = listOf(slot(0).copy(pricePencePerKwh = 10.0), slot(1), slot(2), slot(4))
+        assertEquals(slot(1).copy(validTo = slot(2).validTo), lowestInterval(slots))
+    }
+
+    @Test
+    fun tileDisambiguatesTomorrowAndRepeatedHours() = withUtcTimeZone {
+        TimeZone.setDefault(TimeZone.getTimeZone("Europe/London"))
+        val start = Instant.parse("2026-10-25T00:00:00Z")
+        val snapshot = loadedSnapshot(0.0).copy(bestWindow = BestWindow(start, start.plusSeconds(3600), -1.2))
+        assertEquals(
+            "Best Tomorrow 01:00 BST-01:00 GMT\n-1.2p avg",
+            snapshot.tilePresentation(start.minusSeconds(7200)).detail,
+        )
+    }
+
+    @Test
+    fun watchClipsPartialTariffsAndKeepsRealExtremes() {
+        val now = Instant.parse("2026-01-05T12:13:00Z")
+        val prices = List(49) {
+            val start = now.minusSeconds(780).plusSeconds(1800L * it)
+            PriceWindow(start, start.plusSeconds(1800), if (it == 0) -2.0 else 123.4)
+        }
+        val visible = wearChartPrices(prices, now)
+        assertEquals(now, visible.first().validFrom)
+        assertEquals(now.plusSeconds(86400), visible.last().validTo)
+        assertEquals("Next 24h", sparklineLabel(visible, now))
+        assertEquals(WearSparklineScale(-2.0, 123.4, true), wearSparklineScale(visible))
+        assertEquals("Next 17m", sparklineLabel(visible.take(1), now))
+    }
+
+    @Test
+    fun pickerLimitsIncludeOnlyCompleteRuns() {
+        assertEquals(listOf(30, 60), planningOptions(true, 30, 60))
+        assertEquals(120, planningOptions(false, 90, 60).first())
+        assertEquals(480, planningOptions(false, 480, 60).first())
+        assertEquals(1440, planningOptions(false, 480, 60).last())
+    }
+
+    @Test
     fun priceGraphLabelPreservesAnExtendedAvailableHorizon() {
         val now = Instant.parse("2026-01-05T12:00:00Z")
         val prices = List(60) { index ->
@@ -36,12 +78,12 @@ class PriceSurfacePresentationTest {
     fun tileAndComplicationShowLoadedState() = withUtcTimeZone {
         val snapshot = loadedSnapshot(price = 8.2)
 
-        val tile = snapshot.tilePresentation()
+        val tile = snapshot.tilePresentation(Instant.parse("2026-01-05T12:00:00Z"))
         val complication = snapshot.complicationPresentation()
 
-        assertEquals("8.2p", tile.currentText)
+        assertEquals("8.2", tile.currentText)
         assertEquals("p/kWh now", tile.caption)
-        assertEquals("13:00-14:00 4.0p", tile.detail)
+        assertEquals("Best 13:00-14:00\n4.0p avg", tile.detail)
         assertEquals("8.2p", complication.text)
         assertEquals(
             "Current Agile electricity price 8.2 pence per kilowatt hour",
@@ -53,12 +95,12 @@ class PriceSurfacePresentationTest {
     fun tileAndComplicationShowNegativePriceState() = withUtcTimeZone {
         val snapshot = loadedSnapshot(price = -1.2)
 
-        val tile = snapshot.tilePresentation()
+        val tile = snapshot.tilePresentation(Instant.parse("2026-01-05T12:00:00Z"))
         val complication = snapshot.complicationPresentation()
 
-        assertEquals("-1.2p", tile.currentText)
+        assertEquals("-1.2", tile.currentText)
         assertEquals("p/kWh now", tile.caption)
-        assertEquals("13:00-14:00 4.0p", tile.detail)
+        assertEquals("Best 13:00-14:00\n4.0p avg", tile.detail)
         assertEquals("-1.2p", complication.text)
         assertEquals(
             "Current Agile electricity price -1.2 pence per kilowatt hour",
@@ -76,7 +118,7 @@ class PriceSurfacePresentationTest {
             status = SnapshotStatus.NoSetup,
         )
 
-        val tile = snapshot.tilePresentation()
+        val tile = snapshot.tilePresentation(Instant.parse("2026-01-05T12:00:00Z"))
         val complication = snapshot.complicationPresentation()
 
         assertEquals("Setup", tile.currentText)
@@ -96,7 +138,7 @@ class PriceSurfacePresentationTest {
             status = SnapshotStatus.Stale,
         )
 
-        val tile = snapshot.tilePresentation()
+        val tile = snapshot.tilePresentation(Instant.parse("2026-01-05T12:00:00Z"))
         val complication = snapshot.complicationPresentation()
 
         assertEquals("Stale", tile.currentText)
@@ -116,7 +158,7 @@ class PriceSurfacePresentationTest {
             status = SnapshotStatus.Error,
         )
 
-        val tile = snapshot.tilePresentation()
+        val tile = snapshot.tilePresentation(Instant.parse("2026-01-05T12:00:00Z"))
         val complication = snapshot.complicationPresentation()
 
         assertEquals("No data", tile.currentText)

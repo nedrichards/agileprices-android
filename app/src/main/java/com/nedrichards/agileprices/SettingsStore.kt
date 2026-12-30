@@ -41,11 +41,13 @@ class SettingsStore internal constructor(
     ) : this(context.agilePreferences, json)
 
     override val settings: Flow<AgileSettings> = dataStore.data.map { preferences ->
+        val run = (preferences[Keys.loadDurationMinutes] ?: defaultLoadDurationMinutes).coerceIn(30, 480)
         AgileSettings(
             selectedRegionCode = preferences[Keys.selectedRegionCode],
             selectedTariffCode = preferences[Keys.selectedTariffCode],
-            loadDurationMinutes = preferences[Keys.loadDurationMinutes] ?: defaultLoadDurationMinutes,
-            searchHorizonMinutes = preferences[Keys.searchHorizonMinutes] ?: defaultSearchHorizonMinutes,
+            loadDurationMinutes = run,
+            searchHorizonMinutes = (preferences[Keys.searchHorizonMinutes] ?: defaultSearchHorizonMinutes)
+                .coerceIn(minimumSearchMinutes(run), 1440),
             cachedPrices = decodePrices(preferences[Keys.cachedPrices]),
             fetchedAt = preferences[Keys.fetchedAt]?.let { runCatching { Instant.parse(it) }.getOrNull() },
             lastRefreshMessage = preferences[Keys.lastRefreshMessage],
@@ -65,13 +67,18 @@ class SettingsStore internal constructor(
 
     override suspend fun saveLoadDurationMinutes(value: Int) {
         dataStore.edit { preferences ->
-            preferences[Keys.loadDurationMinutes] = value.coerceIn(30, 480)
+            val run = value.coerceIn(30, 480)
+            preferences[Keys.loadDurationMinutes] = run
+            val horizon = preferences[Keys.searchHorizonMinutes] ?: defaultSearchHorizonMinutes
+            preferences[Keys.searchHorizonMinutes] = maxOf(horizon, minimumSearchMinutes(run))
         }
     }
 
     override suspend fun saveSearchHorizonMinutes(value: Int) {
         dataStore.edit { preferences ->
-            preferences[Keys.searchHorizonMinutes] = value.coerceIn(60, 1440)
+            preferences[Keys.searchHorizonMinutes] = value.coerceIn(
+                minimumSearchMinutes(preferences[Keys.loadDurationMinutes] ?: defaultLoadDurationMinutes), 1440,
+            )
         }
     }
 
@@ -155,3 +162,5 @@ private data class CachedPriceWindow(
             )
     }
 }
+
+internal fun minimumSearchMinutes(run: Int): Int = (run.coerceIn(30, 480) + 59) / 60 * 60

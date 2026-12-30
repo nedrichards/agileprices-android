@@ -44,6 +44,7 @@ class MainActivityComposeTest {
         compose.onNodeWithText("Network unavailable.").assertIsDisplayed()
         compose.onNodeWithTag("setup_scroll_indicator").fetchSemanticsNode()
 
+        compose.onNodeWithText("Choose manually").performScrollTo().performClick()
         compose.onNodeWithText("London")
             .performScrollTo()
             .performClick()
@@ -62,7 +63,7 @@ class MainActivityComposeTest {
                 selectedTariffCode = "E-1R-AGILE-26-05-01-C",
                 loadDurationMinutes = 60,
                 searchHorizonMinutes = 480,
-                cachedPrices = emptyList(),
+                cachedPrices = sampleUpcomingPrices(now),
                 fetchedAt = now,
                 lastRefreshMessage = null,
             ),
@@ -119,21 +120,11 @@ class MainActivityComposeTest {
         compose.onNodeWithText("Start in 1h · -2.0p avg").assertIsDisplayed()
         compose.onNodeWithText("Finish in 3h · -1.5p avg").assertIsDisplayed()
         compose.onNodeWithTag("price_list").performScrollToNode(hasTestTag("price_sparkline"))
-        compose.onNodeWithText("Next 24h").assertIsDisplayed()
+        compose.onNodeWithText("Next 24h").assertDoesNotExist()
         compose.onNodeWithTag("price_sparkline").assertIsDisplayed()
-        compose.onNodeWithTag("price_list").performScrollToNode(hasText("8h"))
-        compose.onNodeWithText("8h").assertIsDisplayed()
-
-        compose.onNodeWithTag("price_list").performScrollToNode(hasText("Run time"))
-        compose.onNodeWithContentDescription("Increase Run time").performClick()
-        compose.onNodeWithText("1h 30m").assertIsDisplayed()
-
-        compose.onNodeWithTag("price_list").performScrollToNode(hasText("Search"))
-        compose.onNodeWithContentDescription("Increase Search").performClick()
-        compose.onNodeWithText("9h").assertIsDisplayed()
-
-        compose.onNodeWithTag("price_list").performScrollToNode(hasTestTag("refresh_action"))
-        compose.onNodeWithTag("refresh_action").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("price_list").performScrollToNode(hasTestTag("wear_settings_action"))
+        compose.onNodeWithTag("wear_settings_action").performClick()
+        compose.onNodeWithTag("refresh_action").performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle {
             assertTrue(refreshed)
         }
@@ -252,7 +243,7 @@ class MainActivityComposeTest {
             selectedTariffCode = "E-1R-AGILE-26-05-01-C",
             loadDurationMinutes = 60,
             searchHorizonMinutes = 480,
-            cachedPrices = emptyList(),
+            cachedPrices = sampleUpcomingPrices(Instant.parse("2026-01-05T12:00:00Z")),
             fetchedAt = Instant.parse("2026-01-05T09:00:00Z"),
             lastRefreshMessage = null,
         )

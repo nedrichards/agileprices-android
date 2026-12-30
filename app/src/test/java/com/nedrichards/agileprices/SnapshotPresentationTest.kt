@@ -413,10 +413,10 @@ class SnapshotPresentationTest {
         assertEquals("9h", recommendations[1].timerValue)
         assertEquals("20:18-21:18 · 3.8p/kWh average · +0.8p/kWh", recommendations[1].detail)
         val wear = snapshot.wearTimerPresentation(now)
-        assertEquals("Start now · 5.0p avg", wear.startNowText)
+        assertEquals("Start now · 5.0p avg", wear.comparison?.text)
         assertEquals(
             listOf("Start in 4h · 3.2p avg", "Finish in 9h · 3.8p avg"),
-            wear.recommendationRows,
+            wear.timers.map { it.text },
         )
     }
 
@@ -435,15 +435,20 @@ class SnapshotPresentationTest {
         val now = Instant.parse("2026-03-21T12:17:42Z")
         val start = Instant.parse("2026-03-21T12:18:00Z")
         val exact = BestWindow(start, start.plusSeconds(60 * 60), 3.0)
-        val sameRun = PriceSnapshot(
+        val current = PriceSnapshot(
             currentPrice = null,
             bestWindow = exact,
             fetchedAt = null,
             validUntil = null,
             status = SnapshotStatus.Loaded,
             startTimerWindow = BestWindow(start, start.plusSeconds(60 * 60), 3.2),
-        ).timerRecommendationPresentations(now).single()
-
+            startNowWindow = exact,
+        )
+        val sameRun = current.timerRecommendationPresentations(now).single()
+        val wear = current.wearTimerPresentation(now)
+        assertNull(wear.comparison?.text)
+        assertEquals(listOf("Start now · 3.2p avg"), wear.timers.map { it.text })
+        assertEquals("Start", sameRun.label)
         assertEquals("Now", sameRun.timerValue)
         assertNull(sameRun.detail)
         assertTrue(sameRun.detailOptions.isEmpty())
@@ -467,7 +472,7 @@ class SnapshotPresentationTest {
 
         assertEquals(
             listOf("Start in 4h · 3.2p avg"),
-            snapshot.wearTimerPresentation(Instant.parse("2026-03-21T12:17:42Z")).recommendationRows,
+            snapshot.wearTimerPresentation(Instant.parse("2026-03-21T12:17:42Z")).timers.map { it.text },
         )
     }
 
@@ -496,7 +501,7 @@ class SnapshotPresentationTest {
 
             assertTrue(requireNotNull(recommendation.detail).startsWith("Tomorrow 01:01 GMT-01:31 GMT"))
             assertTrue(recommendation.detailOptions.all { it.startsWith("Tomorrow 01:01 GMT-01:31 GMT") })
-            assertEquals("Start in 4h · 1.1p avg", snapshot.wearTimerPresentation(now).recommendationRows.single())
+            assertEquals("Start in 4h · 1.1p avg", snapshot.wearTimerPresentation(now).timers.map { it.text }.single())
         } finally {
             java.util.TimeZone.setDefault(originalTimeZone)
         }

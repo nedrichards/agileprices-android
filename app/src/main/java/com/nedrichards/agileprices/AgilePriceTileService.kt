@@ -65,7 +65,7 @@ class AgilePriceTileService : TileService() {
                         primaryLayout(
                             titleSlot = {
                                 text(
-                                    text = "Agile".layoutString,
+                                    text = "Agile · Exact times".layoutString,
                                     typography = LABEL_MEDIUM,
                                 )
                             },
@@ -82,12 +82,13 @@ class AgilePriceTileService : TileService() {
                                     text(
                                         text = presentation.detail.layoutString,
                                         typography = LABEL_MEDIUM,
+                                        maxLines = 3,
                                     ),
                                 )
                             },
                             bottomSlot = {
                                 textEdgeButton(
-                                    labelContent = { text("Open".layoutString) },
+                                    labelContent = { text("Hourly timers".layoutString) },
                                     onClick = clickable(
                                         action = launchAction(
                                             ComponentName(packageName, MainActivity::class.java.name),

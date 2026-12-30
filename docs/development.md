@@ -42,7 +42,24 @@ The app stores its configuration and cached price windows in Preferences DataSto
 
 Prices are represented internally as pence per kWh. This keeps display and calculation units aligned with the Octopus standard unit-rate API and avoids unnecessary GBP conversion churn.
 
-The cheapest-window calculation tries continuous starts from the next minute so the run can use part of the current or upcoming half-hour when that is cheapest. Start-timer and finish-timer recommendations separately price runs scheduled at whole-hour delays, and only use windows fully covered by cached tariff data inside the search horizon. Repeated local clock times around the UK autumn daylight-saving transition are disambiguated with `BST` or `GMT` in phone window ranges.
+The cheapest-window calculation tries continuous starts from the next minute so the run can use part of the current or upcoming half-hour when that is cheapest. Start-timer and finish-timer recommendations separately price runs scheduled at whole-hour delays, and only use windows fully covered by cached tariff data inside the search horizon. Repeated local clock times around the UK autumn daylight-saving transition are disambiguated with `BST` or `GMT` in phone, watch and Tile window ranges.
+
+### Watch checks
+
+On the main screen, tap **Run time** or **Search**,
+turn again and confirm. Check that Back discards a pending selection and
+returns crown control to the list. A 90-minute run needs at least a two-hour
+search. On the main screen, compare both whole-hour timers with the Tile’s
+exact cheapest interval. They can legitimately differ.
+
+With TalkBack enabled, traverse the current price, start-now comparison,
+both timers, planning summary and graph. Listen for each timer and its average
+together, then the cheapest interval and high price. Refresh offline, reconnect
+and retry. Check that the result is announced while focus stays on Refresh.
+
+The Wear journey captures round 192 dp and 240 dp profiles at 100% and 130%
+text size. Inspect the PNGs in the journey fixtures for clipped signs, units,
+and averages wrapping onto a separate line.
 
 ## Build and test
 

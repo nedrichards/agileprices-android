@@ -48,7 +48,7 @@ class SettingsStoreTest {
         assertEquals("_C", settings.selectedRegionCode)
         assertEquals("E-1R-AGILE-26-05-01-C", settings.selectedTariffCode)
         assertEquals(480, settings.loadDurationMinutes)
-        assertEquals(60, settings.searchHorizonMinutes)
+        assertEquals(480, settings.searchHorizonMinutes)
         assertEquals("Waiting for rates", settings.lastRefreshMessage)
     }
 

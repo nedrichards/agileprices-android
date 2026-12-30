@@ -1,7 +1,6 @@
 package com.nedrichards.agileprices
 
 import android.Manifest
-import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -12,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.clickable
@@ -22,16 +23,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +49,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -60,7 +59,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.wear.compose.material3.Card
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.wear.compose.material3.Picker
+import androidx.wear.compose.material3.rememberPickerState
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScrollIndicator
 import androidx.wear.compose.material3.Text
@@ -80,11 +82,7 @@ import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -154,6 +152,7 @@ private fun AgilePricesApp(
     var findingRegion by remember { mutableStateOf(false) }
     var actionMessage by remember { mutableStateOf<String?>(null) }
     var choosingRegion by remember { mutableStateOf(false) }
+    var suggestedRegion by remember { mutableStateOf<ElectricityRegion?>(null) }
 
     DisposableEffect(locationSuggester) {
         onDispose { locationSuggester.close() }
@@ -167,20 +166,9 @@ private fun AgilePricesApp(
                 busy = false
                 actionMessage = "The location did not match a known electricity region."
             } else {
-                scope.launch {
-                    busy = true
-                    actionMessage = "Suggested ${region.name}. Check this against your electricity account."
-                    try {
-                        runCatchingPreservingCancellation { repository.configureRegion(region.code) }
-                            .onSuccess {
-                                RefreshWorker.schedule(appContext)
-                                choosingRegion = false
-                            }
-                            .onFailure { actionMessage = it.userFacingRefreshMessage() }
-                    } finally {
-                        busy = false
-                    }
-                }
+                suggestedRegion = region
+                busy = false
+                actionMessage = null
             }
         }.onFailure {
             busy = false
@@ -211,6 +199,13 @@ private fun AgilePricesApp(
         priceAlerts?.openNotificationSettings(appContext)
     }
 
+    LaunchedEffect(actionMessage) {
+        if (actionMessage == "Prices refreshed") {
+            kotlinx.coroutines.delay(5_000)
+            actionMessage = null
+        }
+    }
+
     val now = appState.now
     LaunchedEffect(settings.selectedTariffCode) {
         if (!settings.selectedTariffCode.isNullOrBlank()) RefreshWorker.schedule(appContext)
@@ -238,6 +233,34 @@ private fun AgilePricesApp(
         }
     }
 
+    fun selectRegion(region: ElectricityRegion) {
+        suggestedRegion = null
+        if (findingRegion) {
+            locationSuggester.cancel()
+            findingRegion = false
+            busy = false
+            actionMessage = null
+        }
+        scope.launch {
+            busy = true
+            actionMessage = "Loading ${region.name}"
+            try {
+                runCatchingPreservingCancellation { repository.configureRegion(region.code) }
+                    .onSuccess {
+                        RefreshWorker.schedule(appContext)
+                        actionMessage = null
+                        choosingRegion = false
+                    }
+                    .onFailure { actionMessage = it.userFacingRefreshMessage() }
+            } catch (error: CancellationException) {
+                actionMessage = null
+                throw error
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     AgilePricesContent(
         surface = surface,
         adaptiveWidthClass = adaptiveWidthClass,
@@ -248,39 +271,15 @@ private fun AgilePricesApp(
         findingRegion = findingRegion,
         message = actionMessage,
         choosingRegion = choosingRegion,
-        onSelectRegion = { region ->
-            if (findingRegion) {
-                locationSuggester.cancel()
-                findingRegion = false
-                busy = false
-                actionMessage = null
-            }
-            scope.launch {
-                busy = true
-                actionMessage = "Loading ${region.name}"
-                try {
-                    runCatchingPreservingCancellation { repository.configureRegion(region.code) }
-                        .onSuccess {
-                            RefreshWorker.schedule(appContext)
-                            actionMessage = null
-                            choosingRegion = false
-                        }
-                        .onFailure { actionMessage = it.userFacingRefreshMessage() }
-                } catch (error: CancellationException) {
-                    actionMessage = null
-                    throw error
-                } finally {
-                    busy = false
-                }
-            }
-        },
+        suggestedRegion = suggestedRegion,
+        onSelectRegion = ::selectRegion,
         onRefresh = {
             scope.launch {
                 busy = true
                 actionMessage = "Refreshing"
                 try {
                     runCatchingPreservingCancellation { repository.refresh() }
-                        .onSuccess { actionMessage = null }
+                        .onSuccess { actionMessage = if (surface == AgileSurface.Wear) "Prices refreshed" else null }
                         .onFailure { actionMessage = it.userFacingRefreshMessage() }
                 } catch (error: CancellationException) {
                     actionMessage = null
@@ -301,9 +300,17 @@ private fun AgilePricesApp(
             choosingRegion = true
         },
         onDismissRegionPicker = {
+            if (findingRegion) {
+                locationSuggester.cancel()
+                findingRegion = false
+                busy = false
+            }
             actionMessage = null
             choosingRegion = false
+            suggestedRegion = null
         },
+        onConfirmSuggestedRegion = { suggestedRegion?.let(::selectRegion) },
+        onDismissSuggestedRegion = { suggestedRegion = null },
         onSuggestRegion = {
             busy = true
             findingRegion = true
@@ -372,12 +379,15 @@ internal fun AgilePricesContent(
     findingRegion: Boolean = false,
     message: String?,
     choosingRegion: Boolean,
+    suggestedRegion: ElectricityRegion? = null,
     onSelectRegion: (ElectricityRegion) -> Unit,
     onRefresh: () -> Unit,
     onLoadDurationChanged: (Int) -> Unit,
     onSearchHorizonChanged: (Int) -> Unit,
     onChangeRegion: () -> Unit,
     onDismissRegionPicker: () -> Unit,
+    onConfirmSuggestedRegion: () -> Unit = {},
+    onDismissSuggestedRegion: () -> Unit = {},
     onSuggestRegion: () -> Unit = {},
     onCancelLocationLookup: () -> Unit = {},
     onOpenNegativePriceAlertSettings: () -> Unit = {},
@@ -387,9 +397,27 @@ internal fun AgilePricesContent(
         onDismissRegionPicker()
     }
 
+    if (surface == AgileSurface.Phone && showingSetup && suggestedRegion != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = onDismissSuggestedRegion,
+            title = { androidx.compose.material3.Text("Use ${suggestedRegion.name}?") },
+            text = { androidx.compose.material3.Text("Check the suggested region against your electricity account.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = onConfirmSuggestedRegion) {
+                    androidx.compose.material3.Text("Use region")
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = onDismissSuggestedRegion) {
+                    androidx.compose.material3.Text("Choose manually")
+                }
+            },
+        )
+    }
     when (surface) {
         AgileSurface.Wear -> AgilePricesWearContent(
             showingSetup = showingSetup,
+            suggestedRegion = suggestedRegion,
             snapshot = snapshot,
             settings = settings,
             now = now,
@@ -401,6 +429,8 @@ internal fun AgilePricesContent(
             onLoadDurationChanged = onLoadDurationChanged,
             onSearchHorizonChanged = onSearchHorizonChanged,
             onChangeRegion = onChangeRegion,
+            onConfirmSuggestedRegion = onConfirmSuggestedRegion,
+            onDismissSuggestedRegion = onDismissSuggestedRegion,
             onSuggestRegion = onSuggestRegion,
             onCancelLocationLookup = onCancelLocationLookup,
         )
@@ -428,6 +458,7 @@ internal fun AgilePricesContent(
 @Composable
 internal fun AgilePricesWearContent(
     showingSetup: Boolean,
+    suggestedRegion: ElectricityRegion?,
     snapshot: PriceSnapshot,
     settings: AgileSettings,
     now: Instant,
@@ -439,6 +470,8 @@ internal fun AgilePricesWearContent(
     onLoadDurationChanged: (Int) -> Unit,
     onSearchHorizonChanged: (Int) -> Unit,
     onChangeRegion: () -> Unit,
+    onConfirmSuggestedRegion: () -> Unit,
+    onDismissSuggestedRegion: () -> Unit,
     onSuggestRegion: () -> Unit,
     onCancelLocationLookup: () -> Unit,
 ) {
@@ -452,10 +485,13 @@ internal fun AgilePricesWearContent(
                 WearRegionSetupScreen(
                     busy = busy,
                     findingRegion = findingRegion,
-                    message = message ?: snapshot.message,
+                    message = message,
+                    suggestedRegion = suggestedRegion,
                     onSelectRegion = onSelectRegion,
                     onSuggestRegion = onSuggestRegion,
                     onCancelLocationLookup = onCancelLocationLookup,
+                    onConfirmSuggestedRegion = onConfirmSuggestedRegion,
+                    onDismissSuggestedRegion = onDismissSuggestedRegion,
                 )
             } else {
                 WearPriceScreen(
@@ -508,11 +544,16 @@ internal fun WearRegionSetupScreen(
     busy: Boolean,
     findingRegion: Boolean = false,
     message: String?,
+    suggestedRegion: ElectricityRegion? = null,
     onSelectRegion: (ElectricityRegion) -> Unit,
     onSuggestRegion: () -> Unit = {},
     onCancelLocationLookup: () -> Unit = {},
+    onConfirmSuggestedRegion: () -> Unit = {},
+    onDismissSuggestedRegion: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
+    LaunchedEffect(suggestedRegion) { scrollState.scrollTo(0) }
+    var choosingManually by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
 
@@ -531,13 +572,13 @@ internal fun WearRegionSetupScreen(
                 .focusRequester(focusRequester)
                 .focusable()
                 .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp, vertical = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
                 text = "Choose region",
-                fontSize = 20.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
@@ -550,24 +591,34 @@ internal fun WearRegionSetupScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Text(
-                text = "Optional. Uses one location fix locally and does not store it. Check the suggestion against your electricity account.",
-                fontSize = 10.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            PillAction(
-                text = if (findingRegion) "Cancel location lookup" else "Use my location",
-                enabled = !busy || findingRegion,
-                onClick = if (findingRegion) onCancelLocationLookup else onSuggestRegion,
-                filled = false,
-            )
-            ukElectricityRegions.forEach { region ->
+            if (suggestedRegion != null) {
+                Text("Suggested region", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(suggestedRegion.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("Check this against your electricity account.", fontSize = 11.sp, textAlign = TextAlign.Center)
+                PillAction("Use ${suggestedRegion.name}", enabled = !busy, onClick = onConfirmSuggestedRegion)
+                PillAction("Choose manually", enabled = !busy, onClick = { choosingManually = true; onDismissSuggestedRegion() }, filled = false)
+            } else {
                 PillAction(
-                    text = region.name,
+                    text = if (findingRegion) "Cancel location lookup" else "Use my location",
                     enabled = !busy || findingRegion,
-                    onClick = { onSelectRegion(region) },
+                    onClick = if (findingRegion) onCancelLocationLookup else onSuggestRegion,
+                    filled = false,
                 )
+                PillAction(
+                    text = if (choosingManually) "Hide regions" else "Choose manually",
+                    enabled = !busy || findingRegion,
+                    onClick = { if (findingRegion) onCancelLocationLookup(); choosingManually = !choosingManually },
+                )
+                Text("Location used once on this watch.", fontSize = 10.sp, textAlign = TextAlign.Center)
+                if (choosingManually) {
+                    ukElectricityRegions.forEach { region ->
+                        PillAction(
+                            text = region.name,
+                            enabled = !busy || findingRegion,
+                            onClick = { onSelectRegion(region) },
+                        )
+                    }
+                }
             }
         }
         ScrollIndicator(
@@ -615,6 +666,7 @@ internal fun WearPriceScreen(
     onLoadDurationChanged: (Int) -> Unit,
     onSearchHorizonChanged: (Int) -> Unit,
     onChangeRegion: () -> Unit,
+    recover: suspend (android.content.Context) -> Unit = ::recoverWearPrices,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -628,7 +680,7 @@ internal fun WearPriceScreen(
                 connecting = true
                 recoveryMessage = "Connecting to update prices…"
                 try {
-                    runCatchingPreservingCancellation { recoverWearPrices(context) }
+                    runCatchingPreservingCancellation { recover(context) }
                         .onSuccess { recoveryMessage = "No current price returned. Try again later." }
                         .onFailure { recoveryMessage = "Prices unavailable. Connect to the internet and retry." }
                 } finally {
@@ -644,9 +696,39 @@ internal fun WearPriceScreen(
     val listState = rememberLazyListState()
     val focusRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
+    var showRun by remember { mutableStateOf(true) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var planningPicker by remember { mutableStateOf<PlanningField?>(null) }
 
-    LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
+    LaunchedEffect(settingsOpen, planningPicker) {
+        if (!settingsOpen && planningPicker == null) focusRequester.requestFocus()
+    }
+
+    BackHandler(settingsOpen || planningPicker != null) {
+        planningPicker = null
+        settingsOpen = false
+    }
+    planningPicker?.let { picker ->
+        PlanningPicker(settings, picker) { minutes ->
+            if (picker == PlanningField.Run) onLoadDurationChanged(minutes) else onSearchHorizonChanged(minutes)
+            planningPicker = null
+        }
+        return
+    }
+    if (settingsOpen) {
+        WearSettingsScreen(
+            settings = settings,
+            busy = busy || connecting,
+            status = when {
+                needsConnection -> recoveryMessage
+                else -> message ?: snapshot.message ?: snapshot.secondaryStatusText()
+            },
+            onBack = { settingsOpen = false },
+            onRefresh = { if (needsConnection) recoveryAttempt++ else onRefresh() },
+            onChangeRegion = onChangeRegion,
+            onWifi = if (needsConnection) ({ openWearWifiSettings(context) }) else null,
+        )
+        return
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -661,7 +743,7 @@ internal fun WearPriceScreen(
                 .focusRequester(focusRequester)
                 .focusable()
                 .testTag("price_list"),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -672,76 +754,60 @@ internal fun WearPriceScreen(
                 )
             }
             item {
-                StepperRow(
-                    label = "Run time",
-                    value = Duration.ofMinutes(settings.loadDurationMinutes.toLong()).toCompactDurationText(),
-                    minusEnabled = settings.loadDurationMinutes > 30,
-                    plusEnabled = settings.loadDurationMinutes < 480,
-                    onMinus = { onLoadDurationChanged(settings.loadDurationMinutes - 30) },
-                    onPlus = { onLoadDurationChanged(settings.loadDurationMinutes + 30) },
-                )
-            }
-            item {
-                StepperRow(
-                    label = "Search",
-                    value = "${settings.searchHorizonMinutes / 60}h",
-                    minusEnabled = settings.searchHorizonMinutes > 60,
-                    plusEnabled = settings.searchHorizonMinutes < 1440,
-                    onMinus = { onSearchHorizonChanged(settings.searchHorizonMinutes - 60) },
-                    onPlus = { onSearchHorizonChanged(settings.searchHorizonMinutes + 60) },
-                )
-            }
-            item {
-                Text(
-                    text = if (needsConnection) recoveryMessage ?: "Connect to update prices" else message ?: snapshot.message ?: snapshot.secondaryStatusText(),
-                    fontSize = 11.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    PlanningField.entries.forEach { field ->
+                        val minutes = field.minutes(settings)
+                        val value = Duration.ofMinutes(minutes.toLong()).toCompactDurationText()
+                        Box(
+                            Modifier.weight(1f).heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable(role = Role.Button, onClickLabel = "Change ${field.title}") {
+                                    planningPicker = field
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                                    .padding(vertical = 3.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(field.title, fontSize = 10.sp, lineHeight = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                Text(value, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer)
+                            }
+                        }
+                    }
+                }
             }
             if (snapshot.sparklinePrices.isNotEmpty()) {
                 item {
                     PriceSparkline(
                         prices = snapshot.sparklinePrices,
                         bestWindow = snapshot.bestWindow,
+                        showRun = showRun,
+                        onToggle = { showRun = !showRun },
                         now = now,
                     )
                 }
             }
-            if (snapshot.upcoming.isNotEmpty()) {
-                item {
-                    Spacer(Modifier.height(4.dp))
-                    Text("Next slots", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                }
-                items(snapshot.upcoming) { price ->
-                    PriceRow(price)
-                }
-            }
             item {
                 PillAction(
-                    text = if (connecting) "Connecting…" else if (needsConnection) "Retry" else if (busy) "Refreshing" else "Refresh",
-                    enabled = !busy && !connecting,
-                    onClick = { if (needsConnection) recoveryAttempt++ else onRefresh() },
-                    modifier = Modifier.testTag("refresh_action"),
+                    text = "Settings",
+                    enabled = true,
+                    onClick = { settingsOpen = true },
+                    modifier = Modifier.testTag("wear_settings_action"),
                     filled = false,
                 )
             }
-            if (needsConnection && !connecting) {
-                item {
-                    PillAction(
-                        text = "Wi-Fi settings",
-                        enabled = true,
-                        onClick = { openWearWifiSettings(context) },
-                        filled = false,
-                    )
-                }
-            }
             item {
-                SetupSummary(
-                    snapshot = snapshot,
-                    settings = settings,
-                    onChangeRegion = onChangeRegion,
-                )
+                val status = if (needsConnection) recoveryMessage ?: "Connect to update prices"
+                    else message ?: snapshot.message ?: snapshot.secondaryStatusText()
+                Text(status, fontSize = 10.sp, lineHeight = 12.sp, textAlign = TextAlign.Center,
+                    color = if (needsConnection || snapshot.status in listOf(SnapshotStatus.Stale, SnapshotStatus.Error))
+                        MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("wear_status"))
             }
         }
         ScrollIndicator(
@@ -753,61 +819,95 @@ internal fun WearPriceScreen(
     }
 }
 
+internal fun planningOptions(run: Boolean, duration: Int, horizon: Int): List<Int> =
+    if (run) (30..minOf(horizon, 480) step 30).toList()
+    else (minimumSearchMinutes(duration)..1440 step 60).toList()
+
+private enum class PlanningField(val title: String) {
+    Run("Run time"), Search("Search");
+
+    fun minutes(settings: AgileSettings) =
+        if (this == Run) settings.loadDurationMinutes else settings.searchHorizonMinutes
+}
+
 @Composable
-private fun SetupSummary(
-    snapshot: PriceSnapshot,
-    settings: AgileSettings,
-    onChangeRegion: () -> Unit,
-) {
-    Card(
-        onClick = {},
-        modifier = Modifier.fillMaxWidth(),
+private fun PlanningPicker(settings: AgileSettings, field: PlanningField, onConfirm: (Int) -> Unit) {
+    val options = planningOptions(field == PlanningField.Run, settings.loadDurationMinutes, settings.searchHorizonMinutes)
+    val value = field.minutes(settings)
+    val state = rememberPickerState(
+        initialNumberOfOptions = options.size,
+        initiallySelectedIndex = options.indexOf(value).coerceAtLeast(0),
+        shouldRepeatOptions = false,
+    )
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    fun label(index: Int) = Duration.ofMinutes(options[index].toLong()).toCompactDurationText()
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text("Setup", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                text = settings.selectedRegionCode?.let { regionCodeToName[it] ?: it } ?: "No region",
-                fontSize = 12.sp,
-            )
-            Text(
-                text = settings.selectedTariffCode ?: "No tariff",
-                fontSize = 10.sp,
-            )
-            Text(
-                text = snapshot.fetchedAt?.let { "Updated ${formatDateTime(it)}" } ?: "Not refreshed yet",
-                fontSize = 10.sp,
-            )
-            Text(
-                text = snapshot.validUntil?.let { "Cache until ${formatDateTime(it)}" } ?: "No cached rates",
-                fontSize = 10.sp,
-            )
-            Text(
-                text = "Data: Octopus Energy API",
-                fontSize = 10.sp,
-            )
-            PillAction(
-                text = "Change region",
-                onClick = onChangeRegion,
-                filled = false,
-            )
+        Text(field.title, style = MaterialTheme.typography.labelMedium)
+        Picker(
+            state = state,
+            modifier = Modifier.weight(1f).fillMaxWidth().focusRequester(focus).testTag("time_picker"),
+            contentDescription = { label(state.selectedOptionIndex) },
+        ) { index -> Text(label(index), style = MaterialTheme.typography.titleMedium) }
+        PillAction("Confirm", enabled = !state.isScrollInProgress, onClick = {
+            val selected = options[state.selectedOptionIndex]
+            onConfirm(selected)
+        })
+    }
+}
+
+@Composable
+private fun WearSettingsScreen(
+    settings: AgileSettings,
+    busy: Boolean,
+    status: String?,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onChangeRegion: () -> Unit,
+    onWifi: (() -> Unit)?,
+) {
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().focusRequester(focus).onRotaryScrollEvent { scope.launch { scrollState.scrollBy(it.verticalScrollPixels) }; true }
+            .focusable().verticalScroll(scrollState).padding(horizontal = 16.dp, vertical = 26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text("Settings", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            PillAction(if (busy) "Refreshing…" else "Refresh", enabled = !busy, modifier = Modifier.testTag("refresh_action"), onClick = onRefresh, filled = false)
+            status?.let { Text(it, fontSize = 10.sp, textAlign = TextAlign.Center, modifier = Modifier.testTag("refresh_status").semantics { liveRegion = LiveRegionMode.Polite }) }
+            onWifi?.let { PillAction("Wi-Fi settings", onClick = it, filled = false) }
+            Text("${settings.selectedRegionCode?.let { regionCodeToName[it] ?: it } ?: "No region"} · ${settings.selectedTariffCode ?: "No tariff"}", fontSize = 10.sp, textAlign = TextAlign.Center)
+            PillAction("Change region", onClick = onChangeRegion, filled = false)
+            PillAction("Back to prices", onClick = onBack, filled = false)
         }
+        ScrollIndicator(state = scrollState, modifier = Modifier.align(Alignment.CenterEnd))
     }
 }
 
 @Composable
 private fun PriceSparkline(
-    prices: List<PriceWindow>,
     bestWindow: BestWindow?,
+    showRun: Boolean,
+    onToggle: () -> Unit,
+    prices: List<PriceWindow>,
     now: Instant,
 ) {
-    val visiblePrices = prices
-        .filter { it.validTo > now && it.validFrom < now.plus(Duration.ofHours(24)) }
-    if (visiblePrices.size < 2) return
+    val visiblePrices = wearChartPrices(prices, now)
+    if (visiblePrices.isEmpty()) return
+    val cheapest = lowestInterval(visiblePrices)
+    val last = visiblePrices.last().validTo
     val label = sparklineLabel(visiblePrices, now)
-
+    val availableRun = bestWindow?.takeIf { it.start >= now && it.end <= last && it.start < it.end }
+    val run = availableRun?.takeIf { showRun }
+    val runRange = run?.let { formatWindowRange(it.start, it.end, now) }
+    val average = run?.averagePricePencePerKwh?.formatPrice()
+    val peak = visiblePrices.maxOf { it.pricePencePerKwh }
+    val range = formatWindowRange(cheapest.validFrom, cheapest.validTo, now)
     val scale = wearSparklineScale(visiblePrices)
     val minPrice = scale.minimum
     val maxPrice = scale.maximum
@@ -815,98 +915,104 @@ private fun PriceSparkline(
     val lineColor = MaterialTheme.colorScheme.primary
     val markerColor = MaterialTheme.colorScheme.onSurface
     val baselineColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-    val highlightColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+    val highlightColor = MaterialTheme.colorScheme.tertiary
     val panelColor = MaterialTheme.colorScheme.surfaceContainer
 
+    val summary = "$label. Cheapest $range at ${minPrice.formatPrice()} pence per kilowatt hour. " +
+        "Highest ${peak.formatPrice()} pence per kilowatt hour." +
+        if (run != null) " Best run $runRange, average $average pence per kilowatt hour." else ""
+    val toggle = if (availableRun == null) Modifier else Modifier.clickable(
+        role = Role.Button,
+        onClickLabel = if (run != null) "Show lowest price interval" else "Show best run",
+        onClick = onToggle,
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .background(panelColor)
+            .testTag("price_sparkline")
+            .then(toggle)
+            .semantics { contentDescription = summary }
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(42.dp)
-                .testTag("price_sparkline")
-                .semantics {
-                    contentDescription = if (scale.showsZeroBaseline) {
-                        "$label price graph with zero-price baseline"
-                    } else {
-                        "$label price graph"
-                    }
-                },
-        ) {
-            val top = 3f
-            val bottom = size.height - 3f
-            val plotHeight = bottom - top
-            fun xFor(index: Int): Float =
-                if (visiblePrices.size == 1) {
-                    size.width / 2f
-                } else {
-                    size.width * index / (visiblePrices.lastIndex).toFloat()
-                }
-            fun yFor(price: Double): Float =
-                (top + ((maxPrice - price) / priceRange).toFloat() * plotHeight)
-
-            val bestStartIndex = bestWindow?.let { window ->
-                visiblePrices.indexOfFirst { it.validTo > window.start && it.validFrom < window.end }
-            } ?: -1
-            val bestEndIndex = bestWindow?.let { window ->
-                visiblePrices.indexOfLast { it.validTo > window.start && it.validFrom < window.end }
-            } ?: -1
-            if (bestStartIndex >= 0 && bestEndIndex >= bestStartIndex) {
-                val left = xFor(bestStartIndex).coerceAtLeast(0f)
-                val right = xFor(bestEndIndex).coerceAtLeast(left + 1f)
-                drawRoundRect(
-                    color = highlightColor,
-                    topLeft = Offset(left, 0f),
-                    size = Size(right - left, size.height),
-                    cornerRadius = CornerRadius(6f, 6f),
-                )
+        Text("Low ${minPrice.formatPrice()}p · High ${peak.formatPrice()}p",
+            fontSize = 10.sp, lineHeight = 12.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+        Canvas(Modifier.fillMaxWidth().height(48.dp)) {
+            val span = Duration.between(now, last).toMillis().coerceAtLeast(1)
+            fun x(time: Instant) = size.width * Duration.between(now, time).toMillis() / span
+            val inset = 5.dp.toPx()
+            for (quarter in 1..3) {
+                val tick = size.width * quarter / 4
+                drawLine(baselineColor.copy(alpha = 0.25f), Offset(tick, 0f), Offset(tick, size.height), 1.dp.toPx())
             }
-
+            fun y(price: Double) = if (maxPrice == minPrice) size.height / 2 else
+                inset + (size.height - 2 * inset) * ((maxPrice - price) / priceRange).toFloat()
             if (scale.showsZeroBaseline) {
-                val zeroY = yFor(0.0)
-                drawLine(
-                    color = baselineColor,
-                    start = Offset(0f, zeroY),
-                    end = Offset(size.width, zeroY),
-                    strokeWidth = 1.5f,
-                )
+                drawLine(baselineColor, Offset(0f, y(0.0)), Offset(size.width, y(0.0)), 1.dp.toPx())
             }
-
-            val path = Path()
-            visiblePrices.forEachIndexed { index, price ->
-                val pointX = xFor(index)
-                val pointY = yFor(price.pricePencePerKwh)
-                if (index == 0) {
-                    path.moveTo(pointX, pointY)
-                } else {
-                    path.lineTo(pointX, pointY)
+            val centre = (x(cheapest.validFrom) + x(cheapest.validTo)) / 2
+            if (run != null) {
+                val left = x(run.start)
+                val right = x(run.end)
+                val mid = (left + right) / 2
+                drawLine(highlightColor.copy(alpha = 0.28f), Offset(mid, 0f), Offset(mid, size.height), right - left)
+                drawLine(highlightColor, Offset(left, 1.5.dp.toPx()), Offset(right, 1.5.dp.toPx()), 3.dp.toPx())
+            } else {
+                drawLine(highlightColor.copy(alpha = 0.4f), Offset(centre, 0f),
+                    Offset(centre, size.height), maxOf(10.dp.toPx(), x(cheapest.validTo) - x(cheapest.validFrom)))
+            }
+            visiblePrices.forEachIndexed { index, slot ->
+                val start = Offset(x(slot.validFrom), y(slot.pricePencePerKwh))
+                val previous = visiblePrices.getOrNull(index - 1)
+                if (previous?.validTo == slot.validFrom) {
+                    drawLine(lineColor, Offset(start.x, y(previous.pricePencePerKwh)), start, 1.5.dp.toPx())
                 }
+                drawLine(if (slot.pricePencePerKwh <= 0) highlightColor else lineColor,
+                    start, Offset(x(slot.validTo), start.y), 2.dp.toPx())
             }
-            drawPath(
-                path = path,
-                color = lineColor,
-                style = Stroke(width = 3f),
-            )
-            drawCircle(
-                color = markerColor,
-                radius = 3.5f,
-                center = Offset(xFor(0), yFor(visiblePrices.first().pricePencePerKwh)),
+            val radius = 4.dp.toPx()
+            val marker = Offset(centre.coerceIn(radius, size.width - radius), y(minPrice))
+            drawCircle(panelColor, radius + 1.dp.toPx(), marker)
+            drawCircle(markerColor, radius, marker)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Now", Modifier.weight(1f), fontSize = 10.sp, lineHeight = 12.sp)
+            Text(formatTime(now.plus(Duration.between(now, last).dividedBy(2))),
+                fontSize = 10.sp, lineHeight = 12.sp)
+            Text(formatTime(last), Modifier.weight(1f), fontSize = 10.sp, lineHeight = 12.sp, textAlign = TextAlign.End)
+        }
+        Text(
+            if (run != null) "Best run $runRange" else "Lowest $range",
+            fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold,
+            color = if (run != null) highlightColor else markerColor,
+            modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+        )
+        if (availableRun != null) {
+            Text(
+                if (run != null) "${average}p avg · Tap for low" else "Tap for best run",
+                fontSize = 10.sp, lineHeight = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
             )
         }
     }
+}
+
+internal fun lowestInterval(prices: List<PriceWindow>): PriceWindow {
+    val lowest = prices.minBy { it.pricePencePerKwh }
+    var end = lowest.validTo
+    for (slot in prices.drop(prices.indexOf(lowest) + 1)) {
+        if (slot.validFrom != end || slot.pricePencePerKwh != lowest.pricePencePerKwh) break
+        end = slot.validTo
+    }
+    return lowest.copy(validTo = end)
+}
+
+internal fun wearChartPrices(prices: List<PriceWindow>, now: Instant): List<PriceWindow> {
+    val end = now.plus(Duration.ofHours(24))
+    return prices.filter { it.validTo > now && it.validFrom < end }
+        .map { it.copy(validFrom = maxOf(now, it.validFrom), validTo = minOf(end, it.validTo)) }
 }
 
 internal data class WearSparklineScale(
@@ -927,11 +1033,7 @@ internal fun wearSparklineScale(prices: List<PriceWindow>): WearSparklineScale {
 }
 
 internal fun sparklineLabel(prices: List<PriceWindow>, now: Instant): String {
-    val availableMinutes = Duration.between(now, prices.last().validTo)
-        .toMinutes()
-        .coerceAtLeast(30)
-    val availableHours = (availableMinutes + 59) / 60
-    return "Next ${availableHours}h"
+    return "Next ${Duration.between(now, prices.last().validTo).toCompactDurationText()}"
 }
 
 @Composable
@@ -940,6 +1042,13 @@ private fun PriceHeader(
     now: Instant,
 ) {
     val timerPresentation = snapshot.wearTimerPresentation(now)
+    val enlargedText = LocalDensity.current.fontScale > 1f
+    val currentPrice = snapshot.currentPrice?.pricePencePerKwh
+    val currentPriceColor = when {
+        currentPrice == null || snapshot.status != SnapshotStatus.Loaded -> MaterialTheme.colorScheme.error
+        currentPrice <= 0.0 -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
 
     Column(
         modifier = Modifier
@@ -949,14 +1058,17 @@ private fun PriceHeader(
     ) {
         Text(
             text = snapshot.primaryPriceValueForApp(),
-            fontSize = 24.sp,
+            fontSize = if (enlargedText) 24.sp else 27.sp,
+            lineHeight = if (enlargedText) 26.sp else 29.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
+            color = currentPriceColor,
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
             text = snapshot.primaryPriceCaption(),
-            fontSize = 10.sp,
+            lineHeight = 13.sp,
+            fontSize = 11.sp,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -969,59 +1081,36 @@ private fun PriceHeader(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
-            if (timerPresentation.startNowText == null && timerPresentation.recommendationRows.isEmpty()) {
-                Text(
-                    text = "No complete window",
-                    fontSize = 10.sp,
-                    textAlign = TextAlign.Center,
-                )
-            } else {
-                timerPresentation.startNowText?.let { startNowText ->
-                    Text(
-                        text = startNowText,
-                        fontSize = 10.sp,
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                timerPresentation.recommendationRows.forEach { row ->
-                    Text(
-                        text = row,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+            if (timerPresentation.comparison == null && timerPresentation.timers.isEmpty()) {
+                Text("No complete window", fontSize = 10.sp, textAlign = TextAlign.Center)
             }
+            timerPresentation.comparison?.let { RecommendationLine(it, enlargedText, comparison = true) }
+            timerPresentation.timers.forEach { RecommendationLine(it, enlargedText) }
         }
     }
 }
 
 @Composable
-private fun StepperRow(
-    label: String,
-    value: String,
-    minusEnabled: Boolean,
-    plusEnabled: Boolean,
-    onMinus: () -> Unit,
-    onPlus: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        RoundAction(text = "−", contentDescription = "Decrease $label", enabled = minusEnabled, onClick = onMinus)
-        Column(
-            modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {},
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(label, textAlign = TextAlign.Center, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, textAlign = TextAlign.Center, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+private fun RecommendationLine(row: WearTimerRow, enlarged: Boolean, comparison: Boolean = false) {
+    val color = if (row.price <= 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface
+    val weight = if (comparison) FontWeight.Medium else FontWeight.SemiBold
+    val modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}
+    if (enlarged) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier) {
+            Text(row.label, fontSize = 11.sp, lineHeight = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(row.average.replace(" avg", "\u00a0avg"), fontSize = 12.sp, lineHeight = 14.sp,
+                fontWeight = weight, color = color, textAlign = TextAlign.Center)
         }
-        RoundAction(text = "+", contentDescription = "Increase $label", enabled = plusEnabled, onClick = onPlus)
+    } else {
+        BasicText(
+            text = row.text,
+            modifier = modifier,
+            style = MaterialTheme.typography.bodySmall.copy(
+                color = color, lineHeight = 16.sp, fontWeight = weight, textAlign = TextAlign.Center,
+            ),
+            autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 13.sp, stepSize = 0.5.sp),
+            maxLines = 1,
+        )
     }
 }
 
@@ -1048,61 +1137,19 @@ private fun PillAction(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 48.dp)
             .clip(CircleShape)
             .background(background)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
         Text(
             text = text,
             color = foreground,
-            fontSize = 16.sp,
+            fontSize = 13.sp,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
-    }
-}
-
-@Composable
-private fun RoundAction(
-    text: String,
-    contentDescription: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val background = if (enabled) {
-        MaterialTheme.colorScheme.secondaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainer
-    }
-    val foreground = if (enabled) {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-    }
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .background(background)
-            .semantics { this.contentDescription = contentDescription }
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-    ) {
-        Text(text = text, color = foreground, fontSize = 18.sp, textAlign = TextAlign.Center)
-    }
-}
-
-@Composable
-private fun PriceRow(price: PriceWindow) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(formatTime(price.validFrom), fontSize = 12.sp)
-        Text("${price.pricePencePerKwh.formatPrice()}p", fontSize = 12.sp)
     }
 }
 

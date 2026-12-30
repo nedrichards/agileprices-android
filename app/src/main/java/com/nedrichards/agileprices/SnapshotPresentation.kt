@@ -58,13 +58,13 @@ data class TilePresentation(
     val detail: String,
 )
 
-fun PriceSnapshot.tilePresentation(): TilePresentation =
+fun PriceSnapshot.tilePresentation(now: Instant = Instant.now()): TilePresentation =
     TilePresentation(
-        currentText = primaryPriceText(),
+        currentText = if (status == SnapshotStatus.Loaded) primaryPriceValueForApp() else primaryPriceText(),
         caption = primaryPriceCaption(),
         detail = if (status == SnapshotStatus.Loaded) {
             bestWindow?.let {
-                "${formatTime(it.start)}-${formatTime(it.end)} ${it.averagePricePencePerKwh.formatPrice()}p"
+                "Best ${formatWindowRange(it.start, it.end, now)}\n${it.averagePricePencePerKwh.formatPrice()}p avg"
             } ?: "No complete window"
         } else {
             secondaryStatusText()
@@ -135,8 +135,8 @@ fun PriceSnapshot.timerRecommendationPresentations(now: Instant): List<TimerReco
         startTimerWindow?.let {
             val currentCheapestRun = it.isCurrentCheapestRun(exact, now)
             TimerRecommendationPresentation(
-                label = "Start in",
-                timerValue = if (currentCheapestRun) "Now" else "${it.timerDelayHours(now, ApplianceTimerMode.Start)}h",
+                label = if (it.startsByNextMinute(now)) "Start" else "Start in",
+                timerValue = if (it.startsByNextMinute(now)) "Now" else "${it.timerDelayHours(now, ApplianceTimerMode.Start)}h",
                 detail = if (currentCheapestRun && !it.hasUnexpectedPriceDifference(exact)) null else it.timerDetail(exact, now),
                 detailOptions = if (currentCheapestRun && !it.hasUnexpectedPriceDifference(exact)) emptyList() else it.timerDetailOptions(exact, now),
                 averagePricePencePerKwh = it.averagePricePencePerKwh,
@@ -159,21 +159,28 @@ private fun BestWindow.isCurrentCheapestRun(exact: BestWindow, now: Instant): Bo
     return start <= nextMinute && exact.start <= nextMinute
 }
 
+private fun BestWindow.startsByNextMinute(now: Instant): Boolean = start <= now.nextMinuteBoundary()
+
 private fun BestWindow.hasUnexpectedPriceDifference(exact: BestWindow): Boolean =
     kotlin.math.abs(averagePricePencePerKwh - exact.averagePricePencePerKwh) >= 0.5
 
+data class WearTimerRow(val label: String, val price: Double) {
+    val average get() = "${price.formatPrice()}p avg"
+    val text get() = "$label · $average"
+}
+
 data class WearTimerPresentation(
-    val startNowText: String?,
-    val recommendationRows: List<String>,
+    val comparison: WearTimerRow?,
+    val timers: List<WearTimerRow>,
 )
 
 fun PriceSnapshot.wearTimerPresentation(now: Instant): WearTimerPresentation =
     WearTimerPresentation(
-        startNowText = startNowWindow?.let {
-            "Start now · ${it.averagePricePencePerKwh.formatPrice()}p avg"
-        },
-        recommendationRows = timerRecommendationPresentations(now).map {
-            "${it.label} ${it.timerValue} · ${it.averagePricePencePerKwh.formatPrice()}p avg"
+        comparison = startNowWindow?.takeUnless { startTimerWindow?.startsByNextMinute(now) == true }
+            ?.let { WearTimerRow("Start now", it.averagePricePencePerKwh) },
+        timers = timerRecommendationPresentations(now).map {
+            val label = if (it.timerValue == "Now") "Start now" else "${it.label} ${it.timerValue}"
+            WearTimerRow(label, it.averagePricePencePerKwh)
         },
     )
 
