@@ -22,6 +22,9 @@ The location suggestion uses GB electricity-region boundaries obtained from
 
 ## Build from source
 
+Install JDK 25 and set `JAVA_HOME` to it, or select it as the Gradle JDK in
+Android Studio. The phone and Wear builds target Java 17 bytecode.
+
 ```sh
 env GRADLE_USER_HOME="$PWD/.gradle-local" ./gradlew testPhoneDebugUnitTest testWearDebugUnitTest assemblePhoneDebug assembleWearDebug
 ```
