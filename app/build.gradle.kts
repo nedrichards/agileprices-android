@@ -177,6 +177,12 @@ kotlin {
 }
 
 dependencies {
+  // Android lint resolves its own tool classpath separately from AGP.
+  add("androidLintTool", platform(libs.android.build.bouncycastle.bom))
+  constraints {
+    add("androidLintTool", libs.android.build.guava)
+  }
+
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
   androidTestImplementation(composeBom)
